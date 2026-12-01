@@ -1,0 +1,29 @@
+# Build & packaging outputs
+build/
+dist/
+DerivedData/
+.build/
+.swiftpm/
+
+# macOS & Finder metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*.swo
+*~
+
+# Xcode user-specific state (keep project.pbxproj tracked for direct Xcode open)
+xcuserdata/
+*.xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Debug symbols, archives & logs
+*.dSYM/
+*.dSYM
+*.xcarchive/
+*.zip
+*.dmg
+*.log

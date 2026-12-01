@@ -1,0 +1,130 @@
+import XCTest
+@testable import OhMyTodo
+
+final class TodoSorterTests: XCTestCase {
+    private var calendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return cal
+    }
+
+    private func makeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
+        let comps = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        return calendar.date(from: comps)!
+    }
+
+    func testSortOrdersOverdueTodayFutureUndatedCompleted() {
+        let now = makeDate(2026, 12, 1, 14, 0)
+
+        let completed = TodoItem(
+            title: "Completed",
+            isCompleted: true,
+            reminderDate: makeDate(2026, 12, 1, 9, 0),
+            createdAt: makeDate(2026, 12, 1, 8, 0),
+            completedAt: makeDate(2026, 12, 1, 13, 0)
+        )
+        let undatedOlder = TodoItem(
+            title: "Undated older",
+            createdAt: makeDate(2026, 12, 1, 8, 0)
+        )
+        let undatedNewer = TodoItem(
+            title: "Undated newer",
+            createdAt: makeDate(2026, 12, 1, 12, 0)
+        )
+        let future = TodoItem(
+            title: "Tomorrow",
+            reminderDate: makeDate(2026, 12, 2, 9, 0),
+            createdAt: makeDate(2026, 12, 1, 10, 0)
+        )
+        let dueToday = TodoItem(
+            title: "Today 18:00",
+            reminderDate: makeDate(2026, 12, 1, 18, 0),
+            createdAt: makeDate(2026, 12, 1, 10, 0)
+        )
+        let overdue = TodoItem(
+            title: "Overdue 10:00",
+            reminderDate: makeDate(2026, 12, 1, 10, 0),
+            createdAt: makeDate(2026, 12, 1, 7, 0)
+        )
+
+        let sorted = TodoSorter.sort(
+            [completed, undatedOlder, future, undatedNewer, dueToday, overdue],
+            now: now,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(
+            sorted.map(\.title),
+            ["Overdue 10:00", "Today 18:00", "Tomorrow", "Undated newer", "Undated older", "Completed"]
+        )
+    }
+
+    func testBadgeCountModesAndMidnightBoundary() {
+        let now = makeDate(2026, 12, 1, 22, 0)
+
+        let overdue = TodoItem(title: "Overdue", reminderDate: makeDate(2026, 12, 1, 9, 0))
+        let endOfToday = TodoItem(title: "23:59", reminderDate: makeDate(2026, 12, 1, 23, 59, 0))
+        let nextMidnight = TodoItem(title: "00:00 next day", reminderDate: makeDate(2026, 12, 2, 0, 0, 0))
+        let undated = TodoItem(title: "Undated")
+        let completedDated = TodoItem(title: "Done", isCompleted: true, reminderDate: makeDate(2026, 12, 1, 10, 0))
+
+        let items = [overdue, endOfToday, nextMidnight, undated, completedDated]
+
+        XCTAssertEqual(
+            TodoSorter.badgeCount(for: items, mode: .todayAndOverdue, now: now, calendar: calendar),
+            2
+        )
+        XCTAssertEqual(
+            TodoSorter.badgeCount(for: items, mode: .allDated, now: now, calendar: calendar),
+            3
+        )
+    }
+
+    func testSnoozedDateAlwaysLandsInFuture() {
+        let now = makeDate(2026, 12, 1, 14, 0)
+        let overdueDate = makeDate(2026, 12, 1, 9, 0)
+        let futureDate = makeDate(2026, 12, 1, 15, 0)
+
+        let snoozedOverdue = TodoSorter.snoozedDate(from: overdueDate, minutes: 10, now: now)
+        XCTAssertEqual(snoozedOverdue, makeDate(2026, 12, 1, 14, 10))
+
+        let snoozedFuture = TodoSorter.snoozedDate(from: futureDate, minutes: 10, now: now)
+        XCTAssertEqual(snoozedFuture, makeDate(2026, 12, 1, 15, 10))
+    }
+
+    func testPresetDatesNeverReturnPastDates() {
+        let lateNight = makeDate(2026, 12, 5, 22, 30) // Saturday night
+        let presets = TodoSorter.presetDates(now: lateNight, calendar: calendar)
+        XCTAssertEqual(presets.count, 4)
+        for preset in presets {
+            XCTAssertGreaterThan(preset.date, lateNight, "Preset \(preset.label) must be in the future")
+        }
+    }
+
+    func testVisualStateClassification() {
+        let now = makeDate(2026, 12, 1, 14, 0)
+        let overdue = TodoItem(title: "A", reminderDate: makeDate(2026, 12, 1, 13, 0))
+        let today = TodoItem(title: "B", reminderDate: makeDate(2026, 12, 1, 18, 0))
+        let upcoming = TodoItem(title: "C", reminderDate: makeDate(2026, 12, 2, 9, 0))
+        let undated = TodoItem(title: "D")
+        let done = TodoItem(title: "E", isCompleted: true, reminderDate: makeDate(2026, 12, 1, 10, 0))
+
+        XCTAssertEqual(TodoSorter.visualState(for: overdue, now: now, calendar: calendar), .overdue)
+        XCTAssertEqual(TodoSorter.visualState(for: today, now: now, calendar: calendar), .dueToday)
+        XCTAssertEqual(TodoSorter.visualState(for: upcoming, now: now, calendar: calendar), .upcoming)
+        XCTAssertEqual(TodoSorter.visualState(for: undated, now: now, calendar: calendar), .none)
+        XCTAssertEqual(TodoSorter.visualState(for: done, now: now, calendar: calendar), .completedWithDate)
+    }
+
+    func testNormalizedCalendarReminderDateZerosSeconds() {
+        let raw = makeDate(2026, 12, 1, 15, 24, 47)
+        let normalized = TodoSorter.normalizedCalendarReminderDate(raw, calendar: calendar)
+        XCTAssertEqual(normalized, makeDate(2026, 12, 1, 15, 24, 0))
+    }
+
+    func testFormatHeaderDateAndSyncTime() {
+        let sample = makeDate(2026, 12, 1, 9, 5, 7) // 2026-12-01 is Tuesday
+        XCTAssertEqual(TodoSorter.formatHeaderDate(sample, calendar: calendar), "12月1日 周二")
+        XCTAssertEqual(TodoSorter.formatSyncTime(sample, calendar: calendar), "09:05:07")
+    }
+}

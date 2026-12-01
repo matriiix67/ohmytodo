@@ -1,0 +1,248 @@
+import Foundation
+
+/// Quick reminder preset returned for UI pickers.
+struct ReminderPreset: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let date: Date
+}
+
+/// Pure, deterministic sorting, badge counting, and date formatting helpers.
+enum TodoSorter {
+    /// End of the calendar day (`23:59:59`) containing `now`.
+    static func endOfDay(for now: Date, calendar: Calendar = .current) -> Date {
+        let startOfToday = calendar.startOfDay(for: now)
+        guard let nextDay = calendar.date(byAdding: .day, value: 1, to: startOfToday) else {
+            return now
+        }
+        return nextDay.addingTimeInterval(-1)
+    }
+
+    /// Classifies an item's reminder status relative to `now`.
+    static func visualState(
+        for item: TodoItem,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> ReminderVisualState {
+        guard let reminderDate = item.reminderDate else {
+            return .none
+        }
+        if item.isCompleted {
+            return .completedWithDate
+        }
+        if reminderDate <= now {
+            return .overdue
+        }
+        if reminderDate <= endOfDay(for: now, calendar: calendar) {
+            return .dueToday
+        }
+        return .upcoming
+    }
+
+    /// Sorts todos into four tiers:
+    /// 1. Uncompleted + reminder <= endOfToday (overdue & today), ascending by reminderDate
+    /// 2. Uncompleted + reminder > endOfToday (future), ascending by reminderDate
+    /// 3. Uncompleted + no reminder, descending by createdAt
+    /// 4. Completed, descending by completedAt ?? createdAt
+    static func sort(
+        _ items: [TodoItem],
+        now: Date,
+        calendar: Calendar = .current
+    ) -> [TodoItem] {
+        let todayEnd = endOfDay(for: now, calendar: calendar)
+
+        func tier(for item: TodoItem) -> Int {
+            if item.isCompleted {
+                return 3
+            }
+            guard let reminderDate = item.reminderDate else {
+                return 2
+            }
+            return reminderDate <= todayEnd ? 0 : 1
+        }
+
+        return items.sorted { lhs, rhs in
+            let lhsTier = tier(for: lhs)
+            let rhsTier = tier(for: rhs)
+            if lhsTier != rhsTier {
+                return lhsTier < rhsTier
+            }
+
+            switch lhsTier {
+            case 0, 1:
+                let lDate = lhs.reminderDate ?? .distantFuture
+                let rDate = rhs.reminderDate ?? .distantFuture
+                if lDate != rDate {
+                    return lDate < rDate
+                }
+                if lhs.createdAt != rhs.createdAt {
+                    return lhs.createdAt > rhs.createdAt
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+
+            case 2:
+                if lhs.createdAt != rhs.createdAt {
+                    return lhs.createdAt > rhs.createdAt
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+
+            default:
+                let lDone = lhs.completedAt ?? lhs.createdAt
+                let rDone = rhs.completedAt ?? rhs.createdAt
+                if lDone != rDone {
+                    return lDone > rDone
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+        }
+    }
+
+    /// Computes Dock and Menu Bar badge count; undated and completed items never count.
+    static func badgeCount(
+        for items: [TodoItem],
+        mode: BadgeCountMode,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> Int {
+        let todayEnd = endOfDay(for: now, calendar: calendar)
+        return items.reduce(into: 0) { count, item in
+            guard !item.isCompleted, let reminderDate = item.reminderDate else {
+                return
+            }
+            switch mode {
+            case .todayAndOverdue:
+                if reminderDate <= todayEnd {
+                    count += 1
+                }
+            case .allDated:
+                count += 1
+            }
+        }
+    }
+
+    /// Computes a snoozed reminder timestamp guaranteed to be in the future relative to `now`.
+    static func snoozedDate(from reminderDate: Date?, minutes: Int, now: Date) -> Date {
+        let base = max(now, reminderDate ?? now)
+        return base.addingTimeInterval(TimeInterval(minutes * 60))
+    }
+
+    /// Generates 4 smart future-guaranteed quick reminder presets relative to `now`.
+    static func presetDates(now: Date, calendar: Calendar = .current) -> [ReminderPreset] {
+        let oneHourRaw = now.addingTimeInterval(3600)
+        let oneHourComps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: oneHourRaw)
+        let oneHour = calendar.date(from: oneHourComps) ?? oneHourRaw
+
+        let todayStart = calendar.startOfDay(for: now)
+        let today18 = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: todayStart) ?? oneHour
+        let today21 = calendar.date(bySettingHour: 21, minute: 0, second: 0, of: todayStart) ?? oneHour
+        let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart.addingTimeInterval(86400)
+        let tomorrow09 = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrowStart) ?? oneHour
+
+        let eveningPreset: ReminderPreset
+        if today18 > now {
+            eveningPreset = ReminderPreset(id: "evening", label: "今天 18:00", date: today18)
+        } else if today21 > now {
+            eveningPreset = ReminderPreset(id: "evening", label: "今晚 21:00", date: today21)
+        } else {
+            eveningPreset = ReminderPreset(id: "evening", label: "明早 09:00", date: tomorrow09)
+        }
+
+        let tomorrowPreset = ReminderPreset(id: "tomorrow", label: "明天 09:00", date: tomorrow09)
+
+        // Weekend calculation: upcoming Saturday 10:00, or Sunday 10:00 if Saturday 10:00 already passed,
+        // or next Saturday 10:00 if Sunday 10:00 already passed.
+        let weekday = calendar.component(.weekday, from: now) // 1 = Sun, 7 = Sat
+        let weekendDate: Date
+        if weekday == 7 {
+            let sat10 = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: todayStart) ?? oneHour
+            if sat10 > now {
+                weekendDate = sat10
+            } else {
+                let sun = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
+                weekendDate = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: sun) ?? oneHour
+            }
+        } else if weekday == 1 {
+            let sun10 = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: todayStart) ?? oneHour
+            if sun10 > now {
+                weekendDate = sun10
+            } else {
+                let nextSat = calendar.date(byAdding: .day, value: 6, to: todayStart) ?? todayStart
+                weekendDate = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: nextSat) ?? oneHour
+            }
+        } else {
+            let daysUntilSat = 7 - weekday
+            let sat = calendar.date(byAdding: .day, value: daysUntilSat, to: todayStart) ?? todayStart
+            weekendDate = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: sat) ?? oneHour
+        }
+
+        return [
+            ReminderPreset(id: "1h", label: "1 小时后", date: oneHour),
+            eveningPreset,
+            tomorrowPreset,
+            ReminderPreset(id: "weekend", label: "本周末 10:00", date: weekendDate),
+        ]
+    }
+
+    /// Strips seconds and nanoseconds so calendar-picked reminders fire cleanly at `:00`.
+    static func normalizedCalendarReminderDate(_ date: Date, calendar: Calendar = .current) -> Date {
+        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        return calendar.date(from: components) ?? date
+    }
+
+    /// Formats a reminder date concisely in Chinese relative to `now`.
+    static func formatReminderDate(
+        _ date: Date,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> String {
+        let timeStr = formatTime(date, calendar: calendar)
+
+        if calendar.isDate(date, inSameDayAs: now) {
+            return "今天 \(timeStr)"
+        }
+
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "明天 \(timeStr)"
+        }
+
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return "昨天 \(timeStr)"
+        }
+
+        let dateYear = calendar.component(.year, from: date)
+        let nowYear = calendar.component(.year, from: now)
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+
+        if dateYear == nowYear {
+            return "\(month)月\(day)日 \(timeStr)"
+        }
+        return "\(dateYear)/\(month)/\(day) \(timeStr)"
+    }
+
+    /// Formats sync time (`HH:mm:ss`) without allocating a DateFormatter.
+    static func formatSyncTime(_ date: Date, calendar: Calendar = .current) -> String {
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        let second = calendar.component(.second, from: date)
+        return String(format: "%02d:%02d:%02d", hour, minute, second)
+    }
+
+    /// Formats header date (`M月d日 周X`) without allocating a DateFormatter.
+    static func formatHeaderDate(_ date: Date, calendar: Calendar = .current) -> String {
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        let weekday = calendar.component(.weekday, from: date) // 1 = Sun ... 7 = Sat
+        let weekdayLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let weekdayLabel = (1...7).contains(weekday) ? weekdayLabels[weekday - 1] : ""
+        return "\(month)月\(day)日 \(weekdayLabel)"
+    }
+
+    private static func formatTime(_ date: Date, calendar: Calendar) -> String {
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        return String(format: "%02d:%02d", hour, minute)
+    }
+}

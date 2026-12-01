@@ -1,0 +1,62 @@
+name: OhMyTodo
+options:
+  bundleIdPrefix: com.ohmytodo
+  deploymentTarget:
+    macOS: "26.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+
+targets:
+  OhMyTodo:
+    type: application
+    platform: macOS
+    sources:
+      - path: OhMyTodo
+    info:
+      path: OhMyTodo/Info.plist
+      properties:
+        CFBundleDisplayName: OhMyTodo
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHumanReadableCopyright: "Copyright © 2026 OhMyTodo."
+        NSDocumentsFolderUsageDescription: "OhMyTodo 需要访问 iCloud Drive 文件夹以在多台 Mac 之间同步您的待办列表。"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ohmytodo.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: OhMyTodo/OhMyTodo.entitlements
+        COMBINE_HIDPI_IMAGES: YES
+
+  OhMyTodoTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: OhMyTodoTests
+    dependencies:
+      - target: OhMyTodo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ohmytodo.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/OhMyTodo.app/Contents/MacOS/OhMyTodo"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  OhMyTodo:
+    build:
+      targets:
+        OhMyTodo: all
+        OhMyTodoTests: [test]
+    test:
+      targets:
+        - OhMyTodoTests
