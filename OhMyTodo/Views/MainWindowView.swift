@@ -9,7 +9,9 @@ struct MainWindowView: View {
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
-    @State private var isCompletedExpanded: Bool = true
+    @State private var isCompletedExpanded: Bool = false
+    @State private var isConfirmingClearCompleted: Bool = false
+    @State private var isHoveringClearFooterButton: Bool = false
 
     var body: some View {
         ZStack {
@@ -50,6 +52,21 @@ struct MainWindowView: View {
                 if settings.iCloudSyncEnabled && !store.isICloudSyncEnabled {
                     _ = await store.setICloudSyncEnabled(true)
                 }
+            }
+        }
+        .alert("确认清理已完成待办？", isPresented: $isConfirmingClearCompleted) {
+            Button("确认清理", role: .destructive) {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    store.clearCompleted()
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将清理 \(store.completedCount) 项已完成的待办记录，清理后 4 秒内仍可点击底部撤销。")
+        }
+        .onChange(of: store.completedCount) { _, newCount in
+            if newCount == 0 {
+                isCompletedExpanded = false
             }
         }
     }
@@ -283,9 +300,7 @@ struct MainWindowView: View {
                 Spacer()
 
                 Button("清空") {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        store.clearCompleted()
-                    }
+                    isConfirmingClearCompleted = true
                 }
                 .buttonStyle(.plain)
                 .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
@@ -370,13 +385,23 @@ struct MainWindowView: View {
                     Spacer()
 
                     if store.completedCount > 0 {
-                        Button("清理已完成 (\(store.completedCount))") {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                store.clearCompleted()
-                            }
+                        Button {
+                            isConfirmingClearCompleted = true
+                        } label: {
+                            Text("清理已完成 (\(store.completedCount))")
+                                .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
+                                .foregroundStyle(isHoveringClearFooterButton ? .primary : .secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(isHoveringClearFooterButton ? Color.primary.opacity(0.06) : Color.clear)
+                                )
                         }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .onHover { hovering in
+                            isHoveringClearFooterButton = hovering
+                        }
                     }
                 }
                 .padding(.horizontal, 16)

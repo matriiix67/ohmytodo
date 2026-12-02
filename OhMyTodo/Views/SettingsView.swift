@@ -6,9 +6,13 @@ struct SettingsView: View {
     @Bindable var settings: AppSettings
     @Bindable var store: TodoStore
 
-    @State private var installedFontFamilies: [String] = []
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var installedFontFamilies: [String] = SettingsView.cachedFontFamilies ?? []
     @State private var isSendingTestNotification: Bool = false
     @State private var testNotificationFeedback: String?
+
+    @MainActor private static var cachedFontFamilies: [String]?
+
     private let fontSizePresets: [(label: String, size: Double)] = [
         ("紧凑 14", 14),
         ("标准 16", 16),
@@ -38,13 +42,15 @@ struct SettingsView: View {
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .containerBackground(.ultraThinMaterial, for: .window)
-        .onAppear {
+        .task {
             if installedFontFamilies.isEmpty {
-                installedFontFamilies = AppSettings.availableFontFamilies()
+                let loaded = await Task.detached(priority: .userInitiated) {
+                    AppSettings.availableFontFamilies()
+                }.value
+                Self.cachedFontFamilies = loaded
+                installedFontFamilies = loaded
             }
-            Task {
-                await store.refreshNotificationAuthStatus()
-            }
+            await store.refreshNotificationAuthStatus()
         }
     }
 
@@ -57,13 +63,13 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 Image(systemName: "circle")
                     .font(.system(size: min(max(22 * settings.fontScale, 18), 28), weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.48) : Color.black.opacity(0.36))
                     .frame(width: 26, height: 26)
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text("下午 15:00 评审产品设计")
                         .font(settings.font(size: 16, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.88))
 
                     HStack(spacing: 5) {
                         Image(systemName: "bell.fill")
@@ -106,34 +112,29 @@ struct SettingsView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
 
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(AppAppearanceMode.allCases) { mode in
-                                let isSelected = settings.appearanceMode == mode
-                                Button {
-                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
-                                        settings.appearanceMode = mode
-                                    }
-                                } label: {
-                                    VStack(spacing: 6) {
-                                        Image(systemName: mode.symbolName)
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-                                        Text(mode.label)
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .foregroundStyle(isSelected ? settings.accentColor : .primary)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
+                    HStack(spacing: 8) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            let isSelected = settings.appearanceMode == mode
+                            Button {
+                                settings.appearanceMode = mode
+                            } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: mode.symbolName)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+                                    Text(mode.label)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                 }
-                                .buttonStyle(.plain)
-                                .glassEffect(
-                                    isSelected
-                                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                                        : .regular.interactive(),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .settingsOptionSurface(
+                                    isSelected: isSelected,
+                                    accentColor: settings.accentColor,
+                                    cornerRadius: 12
                                 )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -149,9 +150,7 @@ struct SettingsView: View {
                         ForEach(AccentTheme.allCases) { theme in
                             let isSelected = settings.accentTheme == theme
                             Button {
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                    settings.accentTheme = theme
-                                }
+                                settings.accentTheme = theme
                             } label: {
                                 ZStack {
                                     Circle()
@@ -189,29 +188,23 @@ struct SettingsView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
 
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(GlassBackdropStyle.allCases) { style in
-                                let isSelected = settings.glassStyle == style
-                                Button {
-                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
-                                        settings.glassStyle = style
-                                    }
-                                } label: {
-                                    Text(style.label)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(isSelected ? settings.accentColor : .primary)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 7)
-                                }
-                                .buttonStyle(.plain)
-                                .glassEffect(
-                                    isSelected
-                                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                                        : .regular.interactive(),
-                                    in: .capsule
-                                )
+                    HStack(spacing: 8) {
+                        ForEach(GlassBackdropStyle.allCases) { style in
+                            let isSelected = settings.glassStyle == style
+                            Button {
+                                settings.glassStyle = style
+                            } label: {
+                                Text(style.label)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(isSelected ? settings.accentColor : .primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 7)
+                                    .settingsOptionSurface(
+                                        isSelected: isSelected,
+                                        accentColor: settings.accentColor
+                                    )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -239,52 +232,37 @@ struct SettingsView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
 
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(AppFontStyle.allCases) { style in
-                                let isSelected = settings.customFontFamily.isEmpty && settings.fontStyle == style
-                                Button {
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                        settings.customFontFamily = ""
-                                        settings.fontStyle = style
-                                    }
-                                } label: {
-                                    Text(style.label)
-                                        .font(.system(size: 13, weight: .medium, design: style.design))
-                                        .foregroundStyle(isSelected ? settings.accentColor : .primary)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 7)
-                                }
-                                .buttonStyle(.plain)
-                                .glassEffect(
-                                    isSelected
-                                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                                        : .regular.interactive(),
-                                    in: .capsule
-                                )
+                    HStack(spacing: 8) {
+                        ForEach(AppFontStyle.allCases) { style in
+                            let isSelected = settings.customFontFamily.isEmpty && settings.fontStyle == style
+                            Button {
+                                settings.customFontFamily = ""
+                                settings.fontStyle = style
+                            } label: {
+                                Text(style.label)
+                                    .font(.system(size: 13, weight: .medium, design: style.design))
+                                    .foregroundStyle(isSelected ? settings.accentColor : .primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 7)
+                                    .settingsOptionSurface(
+                                        isSelected: isSelected,
+                                        accentColor: settings.accentColor
+                                    )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
 
                 Divider()
 
-                HStack {
-                    Text("自定义字体")
-                        .font(.system(size: 13.5, weight: .medium))
-
-                    Spacer()
-
-                    Picker("", selection: $settings.customFontFamily) {
-                        Text("跟随风格（推荐）").tag("")
-                        Divider()
-                        ForEach(installedFontFamilies, id: \.self) { family in
-                            Text(family).tag(family)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 210)
+                FontFamilyPickerRow(
+                    selection: settings.customFontFamily,
+                    families: installedFontFamilies
+                ) { newValue in
+                    settings.customFontFamily = newValue
                 }
+                .equatable()
 
                 Divider()
 
@@ -304,29 +282,23 @@ struct SettingsView: View {
                         step: 1
                     )
 
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(fontSizePresets, id: \.size) { preset in
-                                let isSelected = Int(settings.fontSize.rounded()) == Int(preset.size)
-                                Button {
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                        settings.fontSize = preset.size
-                                    }
-                                } label: {
-                                    Text(preset.label)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(isSelected ? settings.accentColor : .primary)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 6)
-                                }
-                                .buttonStyle(.plain)
-                                .glassEffect(
-                                    isSelected
-                                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                                        : .regular.interactive(),
-                                    in: .capsule
-                                )
+                    HStack(spacing: 8) {
+                        ForEach(fontSizePresets, id: \.size) { preset in
+                            let isSelected = Int(settings.fontSize.rounded()) == Int(preset.size)
+                            Button {
+                                settings.fontSize = preset.size
+                            } label: {
+                                Text(preset.label)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(isSelected ? settings.accentColor : .primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                    .settingsOptionSurface(
+                                        isSelected: isSelected,
+                                        accentColor: settings.accentColor
+                                    )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -363,29 +335,23 @@ struct SettingsView: View {
                     Text("Dock 角标统计口径")
                         .font(.system(size: 13.5, weight: .medium))
 
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(BadgeCountMode.allCases, id: \.self) { mode in
-                                let isSelected = store.badgeMode == mode
-                                Button {
-                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
-                                        store.badgeMode = mode
-                                    }
-                                } label: {
-                                    Text(mode.displayLabel)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(isSelected ? settings.accentColor : .primary)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 7)
-                                }
-                                .buttonStyle(.plain)
-                                .glassEffect(
-                                    isSelected
-                                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                                        : .regular.interactive(),
-                                    in: .capsule
-                                )
+                    HStack(spacing: 8) {
+                        ForEach(BadgeCountMode.allCases, id: \.self) { mode in
+                            let isSelected = store.badgeMode == mode
+                            Button {
+                                store.badgeMode = mode
+                            } label: {
+                                Text(mode.displayLabel)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(isSelected ? settings.accentColor : .primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 7)
+                                    .settingsOptionSurface(
+                                        isSelected: isSelected,
+                                        accentColor: settings.accentColor
+                                    )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
 
@@ -637,9 +603,7 @@ struct SettingsView: View {
         HStack {
             Spacer()
             Button("恢复默认设置") {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    settings.resetToDefaults()
-                }
+                settings.resetToDefaults()
                 Task {
                     _ = await store.setICloudSyncEnabled(false)
                 }
@@ -660,5 +624,102 @@ struct SettingsView: View {
                 .font(.system(size: 14, weight: .semibold))
         }
         .padding(.horizontal, 4)
+    }
+}
+
+/// Isolated equatable font family picker so appearance toggles never rebuild the 400-item menu.
+private struct FontFamilyPickerRow: View, Equatable {
+    let selection: String
+    let families: [String]
+    let onSelect: @MainActor (String) -> Void
+
+    nonisolated static func == (lhs: FontFamilyPickerRow, rhs: FontFamilyPickerRow) -> Bool {
+        lhs.selection == rhs.selection && lhs.families.count == rhs.families.count
+    }
+
+    var body: some View {
+        HStack {
+            Text("自定义字体")
+                .font(.system(size: 13.5, weight: .medium))
+
+            Spacer()
+
+            Picker(
+                "",
+                selection: Binding(
+                    get: { selection },
+                    set: { onSelect($0) }
+                )
+            ) {
+                Text("跟随风格（推荐）").tag("")
+                Divider()
+                ForEach(families, id: \.self) { family in
+                    Text(family).tag(family)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: 210)
+        }
+    }
+}
+
+private struct SettingsOptionSurfaceModifier: ViewModifier {
+    let isSelected: Bool
+    let accentColor: Color
+    let cornerRadius: CGFloat?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if let cornerRadius {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(fillColor)
+                } else {
+                    Capsule(style: .continuous)
+                        .fill(fillColor)
+                }
+            }
+            .overlay {
+                if let cornerRadius {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: isSelected ? 1.0 : 0.6)
+                } else {
+                    Capsule(style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: isSelected ? 1.0 : 0.6)
+                }
+            }
+            .contentShape(Rectangle())
+    }
+
+    private var fillColor: Color {
+        if isSelected {
+            return accentColor.opacity(colorScheme == .dark ? 0.24 : 0.14)
+        }
+        return colorScheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045)
+    }
+
+    private var borderColor: Color {
+        if isSelected {
+            return accentColor.opacity(0.45)
+        }
+        return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07)
+    }
+}
+
+private extension View {
+    func settingsOptionSurface(
+        isSelected: Bool,
+        accentColor: Color,
+        cornerRadius: CGFloat? = nil
+    ) -> some View {
+        modifier(
+            SettingsOptionSurfaceModifier(
+                isSelected: isSelected,
+                accentColor: accentColor,
+                cornerRadius: cornerRadius
+            )
+        )
     }
 }

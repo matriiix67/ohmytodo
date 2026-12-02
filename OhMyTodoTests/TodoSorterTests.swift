@@ -127,4 +127,64 @@ final class TodoSorterTests: XCTestCase {
         XCTAssertEqual(TodoSorter.formatHeaderDate(sample, calendar: calendar), "12月1日 周二")
         XCTAssertEqual(TodoSorter.formatSyncTime(sample, calendar: calendar), "09:05:07")
     }
+
+    func testParseTimeInputValidAndInvalidCases() {
+        // Live mode (allowPartialMinutes: false, allowHourOnly: false)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14:30")?.hour, 14)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14:30")?.minute, 30)
+        XCTAssertEqual(TodoSorter.parseTimeInput("9:05")?.hour, 9)
+        XCTAssertEqual(TodoSorter.parseTimeInput("9:05")?.minute, 5)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14：30")?.hour, 14)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14：30")?.minute, 30)
+        XCTAssertEqual(TodoSorter.parseTimeInput("１４：３０")?.hour, 14)
+        XCTAssertEqual(TodoSorter.parseTimeInput("１４：３０")?.minute, 30)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14.30")?.hour, 14)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14.30")?.minute, 30)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14 30")?.hour, 14)
+        XCTAssertEqual(TodoSorter.parseTimeInput("14 30")?.minute, 30)
+        XCTAssertEqual(TodoSorter.parseTimeInput("1430")?.hour, 14)
+        XCTAssertEqual(TodoSorter.parseTimeInput("1430")?.minute, 30)
+        XCTAssertEqual(TodoSorter.parseTimeInput("00:00")?.hour, 0)
+        XCTAssertEqual(TodoSorter.parseTimeInput("00:00")?.minute, 0)
+        XCTAssertEqual(TodoSorter.parseTimeInput("23:59")?.hour, 23)
+        XCTAssertEqual(TodoSorter.parseTimeInput("23:59")?.minute, 59)
+
+        // Mid-typing prefixes and invalid values in live mode
+        for raw in ["1", "14", "14:", "14:3", "930", "24:00", "12:60", "abc", ""] {
+            XCTAssertNil(TodoSorter.parseTimeInput(raw), "Expected nil in live mode for '\(raw)'")
+        }
+
+        // Commit mode (allowPartialMinutes: true, allowHourOnly: true)
+        let partialColon = TodoSorter.parseTimeInput("9:5", allowPartialMinutes: true, allowHourOnly: true)
+        XCTAssertEqual(partialColon?.hour, 9)
+        XCTAssertEqual(partialColon?.minute, 5)
+
+        let compact3 = TodoSorter.parseTimeInput("930", allowPartialMinutes: true, allowHourOnly: true)
+        XCTAssertEqual(compact3?.hour, 9)
+        XCTAssertEqual(compact3?.minute, 30)
+
+        let twoDigitHour = TodoSorter.parseTimeInput("15", allowPartialMinutes: true, allowHourOnly: true)
+        XCTAssertEqual(twoDigitHour?.hour, 15)
+        XCTAssertEqual(twoDigitHour?.minute, 0)
+
+        let oneDigitHour = TodoSorter.parseTimeInput("9", allowPartialMinutes: true, allowHourOnly: true)
+        XCTAssertEqual(oneDigitHour?.hour, 9)
+        XCTAssertEqual(oneDigitHour?.minute, 0)
+
+        for raw in ["24", "25:00", "12:60", "12:34:56", "abc"] {
+            XCTAssertNil(
+                TodoSorter.parseTimeInput(raw, allowPartialMinutes: true, allowHourOnly: true),
+                "Expected nil in commit mode for '\(raw)'"
+            )
+        }
+    }
+
+    func testApplyingTimePreservesCalendarDayAndZerosSeconds() {
+        let laterSameDay = makeDate(2026, 12, 2, 18, 45, 33)
+        let earlierSameDay = TodoSorter.applyingTime(hour: 9, minute: 15, to: laterSameDay, calendar: calendar)
+        XCTAssertEqual(earlierSameDay, makeDate(2026, 12, 2, 9, 15, 0))
+
+        let earlySample = makeDate(2026, 12, 2, 9, 5, 0)
+        XCTAssertEqual(TodoSorter.formatTime(earlySample, calendar: calendar), "09:05")
+    }
 }

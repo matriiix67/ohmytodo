@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import Foundation
 import Observation
 import SwiftUI
@@ -309,8 +310,9 @@ final class AppSettings {
     }
 
     /// Returns installed macOS font families with popular CJK/Latin choices prioritized at the top.
-    static func availableFontFamilies() -> [String] {
-        let installed = Set(NSFontManager.shared.availableFontFamilies)
+    nonisolated static func availableFontFamilies() -> [String] {
+        let familyNames = (CTFontManagerCopyAvailableFontFamilyNames() as? [String]) ?? []
+        let installed = Set(familyNames)
         let preferred = [
             "PingFang SC",
             "Hiragino Sans GB",
@@ -331,7 +333,10 @@ final class AppSettings {
     }
 
     func syncNSAppearance() {
-        guard applySystemAppearance else { return }
-        NSApp?.appearance = appearanceMode.nsAppearance
+        guard applySystemAppearance, let app = NSApp else { return }
+        let target = appearanceMode.nsAppearance
+        if app.appearance?.name != target?.name {
+            app.appearance = target
+        }
     }
 }

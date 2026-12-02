@@ -69,6 +69,7 @@ struct AmbientGlassBackdrop: View {
                             .offset(x: -w * 0.22, y: h * 0.36)
                     }
                     .frame(width: w, height: h)
+                    .drawingGroup()
                     .allowsHitTesting(false)
                 }
             }

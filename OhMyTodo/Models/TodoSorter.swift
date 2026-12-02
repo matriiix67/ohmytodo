@@ -240,7 +240,118 @@ enum TodoSorter {
         return "\(month)月\(day)日 \(weekdayLabel)"
     }
 
-    private static func formatTime(_ date: Date, calendar: Calendar) -> String {
+    /// Applies `hour` and `minute` to `date` without shifting the calendar day.
+    static func applyingTime(
+        hour: Int,
+        minute: Int,
+        to date: Date,
+        calendar: Calendar = .current
+    ) -> Date {
+        var components = calendar.dateComponents([.year, .month, .day], from: date)
+        components.hour = hour
+        components.minute = minute
+        components.second = 0
+        components.nanosecond = 0
+        return calendar.date(from: components) ?? date
+    }
+
+    /// Parses 24-hour user time input (e.g. "14:30", "14：30", "14.30", "14 30", "1430", or commit-mode "9"/"930").
+    static func parseTimeInput(
+        _ raw: String,
+        allowPartialMinutes: Bool = false,
+        allowHourOnly: Bool = false
+    ) -> (hour: Int, minute: Int)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var normalized = ""
+        normalized.reserveCapacity(trimmed.count)
+        var inWhitespaceRun = false
+
+        for scalar in trimmed.unicodeScalars {
+            if CharacterSet.whitespaces.contains(scalar) {
+                if !inWhitespaceRun {
+                    normalized.append(":")
+                    inWhitespaceRun = true
+                }
+                continue
+            }
+            inWhitespaceRun = false
+
+            switch scalar.value {
+            case 0xFF10...0xFF19:
+                if let asciiDigit = UnicodeScalar(scalar.value - 0xFF10 + 0x30) {
+                    normalized.unicodeScalars.append(asciiDigit)
+                }
+            case 0xFF1A, 0x002E, 0x3002: // '：', '.', '。'
+                normalized.append(":")
+            default:
+                normalized.unicodeScalars.append(scalar)
+            }
+        }
+
+        let isASCIIDigits: (Substring) -> Bool = { substring in
+            !substring.isEmpty && substring.allSatisfy { $0 >= "0" && $0 <= "9" }
+        }
+
+        let hour: Int
+        let minute: Int
+
+        if normalized.contains(":") {
+            let parts = normalized.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2,
+                  isASCIIDigits(parts[0]),
+                  isASCIIDigits(parts[1]),
+                  (1...2).contains(parts[0].count) else {
+                return nil
+            }
+            let minuteCount = parts[1].count
+            let validMinuteLength = allowPartialMinutes ? (1...2).contains(minuteCount) : (minuteCount == 2)
+            guard validMinuteLength,
+                  let parsedHour = Int(parts[0]),
+                  let parsedMinute = Int(parts[1]) else {
+                return nil
+            }
+            hour = parsedHour
+            minute = parsedMinute
+        } else {
+            let slice = normalized[...]
+            guard isASCIIDigits(slice) else { return nil }
+            switch normalized.count {
+            case 4:
+                let splitIndex = normalized.index(normalized.startIndex, offsetBy: 2)
+                guard let h = Int(normalized[..<splitIndex]),
+                      let m = Int(normalized[splitIndex...]) else {
+                    return nil
+                }
+                hour = h
+                minute = m
+            case 3:
+                guard allowPartialMinutes else { return nil }
+                let splitIndex = normalized.index(normalized.startIndex, offsetBy: 1)
+                guard let h = Int(normalized[..<splitIndex]),
+                      let m = Int(normalized[splitIndex...]) else {
+                    return nil
+                }
+                hour = h
+                minute = m
+            case 1, 2:
+                guard allowHourOnly, let h = Int(normalized) else { return nil }
+                hour = h
+                minute = 0
+            default:
+                return nil
+            }
+        }
+
+        guard (0...23).contains(hour), (0...59).contains(minute) else {
+            return nil
+        }
+        return (hour, minute)
+    }
+
+    /// Formats time (`HH:mm`) without allocating a DateFormatter.
+    static func formatTime(_ date: Date, calendar: Calendar = .current) -> String {
         let hour = calendar.component(.hour, from: date)
         let minute = calendar.component(.minute, from: date)
         return String(format: "%02d:%02d", hour, minute)
