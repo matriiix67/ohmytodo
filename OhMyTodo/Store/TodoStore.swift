@@ -8,24 +8,52 @@ import os
 @Observable
 final class TodoStore {
     private static let badgeModeDefaultsKey = "OhMyTodo.badgeCountMode"
-    private static let logger = Logger(subsystem: "com.ohmytodo.app", category: "TodoStore")
+    private nonisolated static let logger = Logger(subsystem: "com.ohmytodo.app", category: "TodoStore")
 
-    private var allRecords: [TodoItem] = []
+    @ObservationIgnored private var allRecords: [TodoItem] = []
 
-    var items: [TodoItem] {
-        allRecords.filter { !$0.isDeleted }
-    }
+    // MARK: - Single-Pass Cached Derived State
+
+    private(set) var items: [TodoItem] = []
+    private(set) var sortedItems: [TodoItem] = []
+    private(set) var activeItems: [TodoItem] = []
+    private(set) var completedSectionItems: [TodoItem] = []
+    private(set) var overdueItems: [TodoItem] = []
+    private(set) var todayItems: [TodoItem] = []
+    private(set) var upcomingItems: [TodoItem] = []
+    private(set) var undatedItems: [TodoItem] = []
+
+    private(set) var activeCount: Int = 0
+    private(set) var overdueCount: Int = 0
+    private(set) var todayCount: Int = 0
+    private(set) var datedActiveCount: Int = 0
+    private(set) var completedCount: Int = 0
+    private(set) var completedTodayCount: Int = 0
+    private(set) var badgeCount: Int = 0
+
+    // MARK: - UI Navigation & Action State
 
     var badgeMode: BadgeCountMode {
         didSet {
             userDefaults.set(badgeMode.rawValue, forKey: Self.badgeModeDefaultsKey)
+            recomputeDerivedState()
             updateDockBadge()
         }
     }
     var now: Date = Date()
     var notificationAuthStatus: NotificationAuthStatus = .notDetermined
     var selectedTodoID: UUID?
+    var activeFilter: TodoFilter = .all
+    var searchQuery: String = ""
+    var isSearchVisible: Bool = false
+
     var focusQuickAddToken: Int = 0
+    var focusSearchToken: Int = 0
+    var editSelectedToken: Int = 0
+    var datePickerSelectedToken: Int = 0
+    var toggleCompletedSectionToken: Int = 0
+    private(set) var undoBannerToken: Int = 0
+
     private(set) var undoBannerMessage: String?
     private(set) var syncState: ICloudSyncState = .disabled
     private(set) var isICloudSyncEnabled: Bool = false
@@ -35,6 +63,8 @@ final class TodoStore {
     private let dockBadgeService: DockBadgeServiceProtocol
     private let cloudSyncService: CloudSyncServiceProtocol
     private let userDefaults: UserDefaults
+    @ObservationIgnored private let persistAsync: Bool
+    @ObservationIgnored private let persistenceQueue = DispatchQueue(label: "com.ohmytodo.persistence", qos: .utility)
 
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var dayChangeTask: Task<Void, Never>?
@@ -52,13 +82,15 @@ final class TodoStore {
         dockBadgeService: DockBadgeServiceProtocol = SystemDockBadgeService(),
         cloudSyncService: CloudSyncServiceProtocol = ICloudDriveSyncService(),
         userDefaults: UserDefaults = .standard,
-        autoStart: Bool = !RuntimeEnvironment.isRunningTests
+        autoStart: Bool = !RuntimeEnvironment.isRunningTests,
+        persistAsync: Bool = !RuntimeEnvironment.isRunningTests
     ) {
         self.persistence = persistence
         self.notificationService = notificationService
         self.dockBadgeService = dockBadgeService
         self.cloudSyncService = cloudSyncService
         self.userDefaults = userDefaults
+        self.persistAsync = persistAsync
 
         if let raw = userDefaults.string(forKey: Self.badgeModeDefaultsKey),
            let savedMode = BadgeCountMode(rawValue: raw) {
@@ -74,6 +106,7 @@ final class TodoStore {
             self.allRecords = []
         }
 
+        recomputeDerivedState()
         self.dockBadgeService.updateBadge(count: badgeCount)
 
         if autoStart {
@@ -102,38 +135,47 @@ final class TodoStore {
         cloudPushTask?.cancel()
     }
 
-    // MARK: - Computed Properties
-
-    var sortedItems: [TodoItem] {
-        TodoSorter.sort(items, now: now)
-    }
-
-    var activeItems: [TodoItem] {
-        sortedItems.filter { !$0.isCompleted }
-    }
-
-    var completedSectionItems: [TodoItem] {
-        sortedItems.filter { $0.isCompleted }
-    }
-
-    var activeCount: Int {
-        items.reduce(into: 0) { if !$1.isCompleted { $0 += 1 } }
-    }
-
-    var datedActiveCount: Int {
-        items.reduce(into: 0) { if !$1.isCompleted && $1.reminderDate != nil { $0 += 1 } }
-    }
-
-    var completedCount: Int {
-        items.reduce(into: 0) { if $1.isCompleted { $0 += 1 } }
-    }
-
-    var badgeCount: Int {
-        TodoSorter.badgeCount(for: items, mode: badgeMode, now: now)
-    }
-
     var iCloudSyncDirectoryURL: URL? {
         cloudSyncService.syncDirectoryURL
+    }
+
+    // MARK: - Filtered Views & Selection Navigation
+
+    func filteredActiveItems() -> [TodoItem] {
+        let base: [TodoItem] = switch activeFilter {
+        case .all:
+            activeItems
+        case .today:
+            overdueItems + todayItems
+        case .scheduled:
+            overdueItems + todayItems + upcomingItems
+        }
+
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return base }
+        return base.filter { $0.title.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    func filteredCompletedItems() -> [TodoItem] {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return completedSectionItems }
+        return completedSectionItems.filter { $0.title.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    func selectAdjacentTodo(delta: Int, includeCompleted: Bool) {
+        var visible = filteredActiveItems()
+        if includeCompleted {
+            visible.append(contentsOf: filteredCompletedItems())
+        }
+        guard !visible.isEmpty else { return }
+
+        if let current = selectedTodoID,
+           let index = visible.firstIndex(where: { $0.id == current }) {
+            let nextIndex = min(max(index + delta, 0), visible.count - 1)
+            selectedTodoID = visible[nextIndex].id
+        } else {
+            selectedTodoID = delta >= 0 ? visible.first?.id : visible.last?.id
+        }
     }
 
     // MARK: - Mutations
@@ -327,9 +369,36 @@ final class TodoStore {
         focusQuickAddToken += 1
     }
 
+    func requestSearchFocus() {
+        isSearchVisible = true
+        focusSearchToken += 1
+    }
+
+    func requestEditSelected() {
+        if selectedTodoID != nil {
+            editSelectedToken += 1
+        }
+    }
+
+    func requestDatePickerSelected() {
+        if selectedTodoID != nil {
+            datePickerSelectedToken += 1
+        }
+    }
+
+    func requestToggleCompletedSection() {
+        toggleCompletedSectionToken += 1
+    }
+
     func refreshNow() {
         now = Date()
+        recomputeDerivedState()
         updateDockBadge()
+    }
+
+    func flushPendingSave() {
+        guard persistAsync else { return }
+        persistenceQueue.sync {}
     }
 
     func refreshNotificationAuthStatus() async {
@@ -381,7 +450,7 @@ final class TodoStore {
             cloudSyncService.stopMonitoring()
             isICloudSyncEnabled = false
             syncState = .disabled
-            saveLocalRecords()
+            saveLocalRecords(immediate: true)
             return false
         }
     }
@@ -415,6 +484,7 @@ final class TodoStore {
                 let localNormalized = TodoSyncMerger.normalizedForComparison(allRecords)
                 if localNormalized != merged {
                     allRecords = merged
+                    recomputeDerivedState()
                     saveLocalRecords()
                     notificationService.syncAll(items: items)
                     updateDockBadge()
@@ -453,7 +523,9 @@ final class TodoStore {
 
         clockTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                let sec = Calendar.current.component(.second, from: Date())
+                let delay = max(1.0, Double(60 - sec) + 0.15)
+                try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { break }
                 self?.refreshNow()
             }
@@ -490,10 +562,78 @@ final class TodoStore {
 
     // MARK: - Private Helpers
 
+    private func recomputeDerivedState() {
+        let currentNow = now
+        let calendar = Calendar.current
+        let todayEnd = TodoSorter.endOfDay(for: currentNow, calendar: calendar)
+
+        let liveItems = allRecords.filter { !$0.isDeleted }
+        let sorted = TodoSorter.sort(liveItems, now: currentNow, calendar: calendar)
+
+        var nextActive: [TodoItem] = []
+        var nextCompleted: [TodoItem] = []
+        var nextOverdue: [TodoItem] = []
+        var nextToday: [TodoItem] = []
+        var nextUpcoming: [TodoItem] = []
+        var nextUndated: [TodoItem] = []
+        var nextDatedActive = 0
+        var nextCompletedToday = 0
+
+        for item in sorted {
+            if item.isCompleted {
+                nextCompleted.append(item)
+                if let completedAt = item.completedAt,
+                   calendar.isDate(completedAt, inSameDayAs: currentNow) {
+                    nextCompletedToday += 1
+                }
+            } else {
+                nextActive.append(item)
+                if let reminderDate = item.reminderDate {
+                    nextDatedActive += 1
+                    if reminderDate <= currentNow {
+                        nextOverdue.append(item)
+                    } else if reminderDate <= todayEnd {
+                        nextToday.append(item)
+                    } else {
+                        nextUpcoming.append(item)
+                    }
+                } else {
+                    nextUndated.append(item)
+                }
+            }
+        }
+
+        let nextTodayCount = nextOverdue.count + nextToday.count
+        let nextBadgeCount: Int = switch badgeMode {
+        case .todayAndOverdue:
+            nextTodayCount
+        case .allDated:
+            nextDatedActive
+        }
+
+        if items != liveItems { items = liveItems }
+        if sortedItems != sorted { sortedItems = sorted }
+        if activeItems != nextActive { activeItems = nextActive }
+        if completedSectionItems != nextCompleted { completedSectionItems = nextCompleted }
+        if overdueItems != nextOverdue { overdueItems = nextOverdue }
+        if todayItems != nextToday { todayItems = nextToday }
+        if upcomingItems != nextUpcoming { upcomingItems = nextUpcoming }
+        if undatedItems != nextUndated { undatedItems = nextUndated }
+
+        if activeCount != nextActive.count { activeCount = nextActive.count }
+        if overdueCount != nextOverdue.count { overdueCount = nextOverdue.count }
+        if todayCount != nextTodayCount { todayCount = nextTodayCount }
+        if datedActiveCount != nextDatedActive { datedActiveCount = nextDatedActive }
+        if completedCount != nextCompleted.count { completedCount = nextCompleted.count }
+        if completedTodayCount != nextCompletedToday { completedTodayCount = nextCompletedToday }
+        if badgeCount != nextBadgeCount { badgeCount = nextBadgeCount }
+    }
+
     private func recordDeletedIDs(_ ids: [UUID], message: String) {
         undoDismissTask?.cancel()
         recentlyDeletedIDs = ids
         undoBannerMessage = message
+        undoBannerToken += 1
         undoDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
@@ -502,16 +642,42 @@ final class TodoStore {
     }
 
     private func persistAndUpdateBadge() {
+        recomputeDerivedState()
         saveLocalRecords()
         updateDockBadge()
         scheduleCloudPush()
     }
 
-    private func saveLocalRecords() {
-        do {
-            try persistence.save(allRecords)
-        } catch {
-            Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
+    private func saveLocalRecords(immediate: Bool = false) {
+        let persistence = self.persistence
+        let snapshot = self.allRecords
+
+        if !persistAsync {
+            do {
+                try persistence.save(snapshot)
+            } catch {
+                Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
+            }
+            return
+        }
+
+        if immediate {
+            persistenceQueue.sync {
+                do {
+                    try persistence.save(snapshot)
+                } catch {
+                    Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            return
+        }
+
+        persistenceQueue.async {
+            do {
+                try persistence.save(snapshot)
+            } catch {
+                Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

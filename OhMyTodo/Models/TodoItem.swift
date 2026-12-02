@@ -102,6 +102,31 @@ enum ReminderVisualState: Equatable, Sendable {
     case completedWithDate
 }
 
+/// Primary list filter in the main window.
+enum TodoFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case today
+    case scheduled
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "全部"
+        case .today: return "今日"
+        case .scheduled: return "日程"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .all: return "tray.full"
+        case .today: return "sun.max"
+        case .scheduled: return "calendar"
+        }
+    }
+}
+
 /// Runtime detection helpers to prevent test host side effects.
 enum RuntimeEnvironment {
     static var isRunningTests: Bool {

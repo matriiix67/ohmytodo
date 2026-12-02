@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Frosted Liquid Glass todo card row with tactile checkbox, dynamic typography, and floating hover actions.
+/// Frosted Liquid Glass todo card row with tactile checkbox, dynamic typography, and zero-reflow hover actions.
 struct TodoRowView: View {
     let item: TodoItem
+    let isSelected: Bool
     @Bindable var store: TodoStore
     let settings: AppSettings
 
@@ -12,36 +13,51 @@ struct TodoRowView: View {
     @State private var isEditingTitle: Bool = false
     @State private var editedTitle: String = ""
     @State private var isShowingDatePicker: Bool = false
+    @State private var checkboxBounce: Bool = false
     @FocusState private var isEditFieldFocused: Bool
 
     private var visualState: ReminderVisualState {
         TodoSorter.visualState(for: item, now: store.now)
     }
 
-    private var isSelected: Bool {
-        store.selectedTodoID == item.id
-    }
-
     private var checkboxIconSize: CGFloat {
         min(max(22 * settings.fontScale, 18), 28)
+    }
+
+    private var isUrgentSoon: Bool {
+        guard !item.isCompleted, let reminderDate = item.reminderDate else { return false }
+        let diff = reminderDate.timeIntervalSince(store.now)
+        return diff > 0 && diff <= 3600
+    }
+
+    private var showFloatingActions: Bool {
+        !isEditingTitle && (isHovering || isShowingDatePicker)
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                HapticFeedback.perform(.generic)
+                checkboxBounce = true
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                     store.toggleCompletion(id: item.id)
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    checkboxBounce = false
                 }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: checkboxIconSize, weight: .medium))
                     .foregroundStyle(checkboxColor)
                     .contentTransition(.symbolEffect(.replace))
+                    .scaleEffect(checkboxBounce ? 1.18 : 1.0)
+                    .animation(.spring(response: 0.22, dampingFraction: 0.62), value: checkboxBounce)
                     .frame(width: max(26, checkboxIconSize + 4), height: max(26, checkboxIconSize + 4))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(item.isCompleted ? "标记为未完成" : "标记为已完成")
+            .help(item.isCompleted ? "标记为未完成 (⌘↩)" : "标记为已完成 (⌘↩)")
 
             VStack(alignment: .leading, spacing: 5) {
                 if isEditingTitle {
@@ -84,87 +100,40 @@ struct TodoRowView: View {
                         }
                 }
 
-                if let reminderDate = item.reminderDate {
+                if item.isCompleted {
+                    completedMetadataRow
+                } else if let reminderDate = item.reminderDate {
                     Button {
                         isShowingDatePicker.toggle()
                     } label: {
                         reminderPill(for: reminderDate)
                     }
                     .buttonStyle(.plain)
-                    .help("点击修改或清除提醒时间")
+                    .help("点击修改或清除提醒时间 (⌘T)")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isHovering || isShowingDatePicker {
-                GlassEffectContainer(spacing: 4) {
-                    HStack(spacing: 4) {
-                        if visualState == .overdue && !item.isCompleted {
-                            Button {
-                                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                                    store.snooze(id: item.id, minutes: 10)
-                                }
-                            } label: {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "clock.arrow.circlepath")
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                    Text("+10m")
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                }
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                            }
-                            .buttonStyle(.plain)
-                            .help("推迟 10 分钟提醒")
-                        }
-
-                        Button {
-                            isShowingDatePicker.toggle()
-                        } label: {
-                            Image(systemName: item.reminderDate == nil ? "calendar.badge.plus" : "calendar")
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(item.reminderDate == nil ? Color.secondary : settings.accentColor)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("设定/修改提醒时间")
-
-                        Button {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                                store.deleteTodo(id: item.id)
-                            }
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(isHoveringDelete ? Color.red : Color.secondary)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hovering in
-                            isHoveringDelete = hovering
-                        }
-                        .help("删除待办 (⌘⌫)")
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.94)))
-            }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
         .padding(.vertical, 12)
         .glassCardSurface(
             isHovering: isHovering,
             isSelected: isSelected,
             isOverdue: visualState == .overdue,
+            isDueToday: visualState == .dueToday,
             isCompleted: item.isCompleted,
             accentColor: settings.accentColor
         )
+        .overlay(alignment: .trailing) {
+            if showFloatingActions {
+                floatingActionCapsule
+                    .padding(.trailing, 10)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+            }
+        }
         .animation(.easeOut(duration: 0.16), value: isHovering)
+        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: showFloatingActions)
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onHover { hovering in
             isHovering = hovering
@@ -175,6 +144,16 @@ struct TodoRowView: View {
         .onTapGesture {
             if !isEditingTitle {
                 store.selectedTodoID = item.id
+            }
+        }
+        .onChange(of: store.editSelectedToken) { _, _ in
+            if isSelected && !isEditingTitle {
+                beginEdit()
+            }
+        }
+        .onChange(of: store.datePickerSelectedToken) { _, _ in
+            if isSelected && !isEditingTitle {
+                isShowingDatePicker = true
             }
         }
         .popover(isPresented: $isShowingDatePicker, arrowEdge: .trailing) {
@@ -188,6 +167,7 @@ struct TodoRowView: View {
         }
         .contextMenu {
             Button(item.isCompleted ? "标记为未完成" : "标记为已完成") {
+                HapticFeedback.perform(.generic)
                 store.toggleCompletion(id: item.id)
             }
             Button("编辑标题") {
@@ -198,6 +178,7 @@ struct TodoRowView: View {
             }
             if !item.isCompleted && item.reminderDate != nil {
                 Button("推迟 10 分钟") {
+                    HapticFeedback.perform(.alignment)
                     store.snooze(id: item.id, minutes: 10)
                 }
             }
@@ -208,10 +189,119 @@ struct TodoRowView: View {
             }
             Divider()
             Button("删除", role: .destructive) {
+                HapticFeedback.perform(.generic)
                 store.deleteTodo(id: item.id)
             }
         }
     }
+
+    // MARK: - Subviews
+
+    private var floatingActionCapsule: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 3) {
+                if visualState == .overdue && !item.isCompleted {
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                            store.snooze(id: item.id, minutes: 10)
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("+10m")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("推迟 10 分钟提醒")
+                }
+
+                Button {
+                    beginEdit()
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("编辑标题 (⌘E)")
+
+                Button {
+                    isShowingDatePicker.toggle()
+                } label: {
+                    Image(systemName: item.reminderDate == nil ? "calendar.badge.plus" : "calendar")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(item.reminderDate == nil ? Color.secondary : settings.accentColor)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("设定/修改提醒时间 (⌘T)")
+
+                Button {
+                    HapticFeedback.perform(.generic)
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                        store.deleteTodo(id: item.id)
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(isHoveringDelete ? Color.red : Color.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    isHoveringDelete = hovering
+                }
+                .help("删除待办 (⌘⌫)")
+            }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(
+                        colorScheme == .dark
+                            ? Color(white: 0.14).opacity(0.78)
+                            : Color.white.opacity(0.84)
+                    )
+            )
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08),
+                radius: 8,
+                x: 0,
+                y: 2
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var completedMetadataRow: some View {
+        HStack(spacing: 6) {
+            if let completedAt = item.completedAt {
+                Text(TodoSorter.formatCompletedAt(completedAt, now: store.now))
+                    .font(settings.font(size: 12, weight: .regular, minSize: 11, maxSize: 14.5))
+                    .foregroundStyle(.secondary)
+            }
+            if let reminderDate = item.reminderDate {
+                Text("· 原提醒 \(TodoSorter.formatReminderDate(reminderDate, now: store.now))")
+                    .font(settings.font(size: 11.5, weight: .regular, minSize: 10.5, maxSize: 14))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    // MARK: - Visual Styling
 
     private var titleInkColor: Color {
         if item.isCompleted {
@@ -227,18 +317,15 @@ struct TodoRowView: View {
         if visualState == .overdue {
             return .red.opacity(0.88)
         }
+        if visualState == .dueToday {
+            return .orange.opacity(0.82)
+        }
         return colorScheme == .dark ? Color.white.opacity(0.48) : Color.black.opacity(0.36)
     }
 
     @ViewBuilder
     private func reminderPill(for date: Date) -> some View {
-        let formatted = TodoSorter.formatReminderDate(date, now: store.now)
-        let labelText: String = switch visualState {
-        case .overdue:
-            "已逾期 · \(formatted)"
-        default:
-            formatted
-        }
+        let labelText = TodoSorter.formatRelativeReminder(date, now: store.now)
 
         let foreground: Color = switch visualState {
         case .overdue:
@@ -263,10 +350,18 @@ struct TodoRowView: View {
         }
 
         HStack(spacing: 5) {
-            Image(systemName: visualState == .overdue ? "exclamationmark.circle.fill" : "bell.fill")
-                .font(.system(size: 10.5, weight: .semibold))
+            if visualState == .overdue || isUrgentSoon {
+                Circle()
+                    .fill(visualState == .overdue ? Color.red : Color.orange)
+                    .frame(width: 5.5, height: 5.5)
+            } else {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+
             Text(labelText)
                 .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15))
+                .lineLimit(1)
         }
         .foregroundStyle(foreground)
         .padding(.horizontal, 9)
@@ -276,6 +371,8 @@ struct TodoRowView: View {
                 .fill(background)
         )
     }
+
+    // MARK: - Editing
 
     private func beginEdit() {
         editedTitle = item.title

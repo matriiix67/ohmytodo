@@ -1,12 +1,25 @@
 import AppKit
 import SwiftUI
 
+/// Lightweight macOS trackpad/Force Touch haptic feedback guarded against XCTest side effects.
+enum HapticFeedback {
+    @MainActor
+    static func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern = .generic) {
+        guard !RuntimeEnvironment.isRunningTests else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .default)
+    }
+}
+
 /// Ambient translucent backdrop giving macOS 26 Liquid Glass controls rich depth in both Light and Dark modes.
 struct AmbientGlassBackdrop: View {
-    var accentColor: Color = AccentTheme.blue.color
+    var accentTheme: AccentTheme = .blue
     var style: GlassBackdropStyle = .vivid
 
     @Environment(\.colorScheme) private var colorScheme
+
+    private var accentColor: Color {
+        accentTheme.color
+    }
 
     var body: some View {
         ZStack {
@@ -42,7 +55,7 @@ struct AmbientGlassBackdrop: View {
                             .fill(
                                 RadialGradient(
                                     colors: [
-                                        Color.cyan.opacity(secondaryOpacity),
+                                        accentTheme.secondaryGlowColor.opacity(secondaryOpacity),
                                         .clear
                                     ],
                                     center: .center,
@@ -57,7 +70,7 @@ struct AmbientGlassBackdrop: View {
                             .fill(
                                 RadialGradient(
                                     colors: [
-                                        Color.indigo.opacity(secondaryOpacity),
+                                        accentTheme.tertiaryGlowColor.opacity(secondaryOpacity),
                                         .clear
                                     ],
                                     center: .center,
@@ -103,6 +116,7 @@ struct GlassCardSurface: ViewModifier {
     let isHovering: Bool
     let isSelected: Bool
     let isOverdue: Bool
+    var isDueToday: Bool = false
     let isCompleted: Bool
     var accentColor: Color = AccentTheme.blue.color
 
@@ -120,6 +134,14 @@ struct GlassCardSurface: ViewModifier {
                     } else if isSelected {
                         shape.fill(accentColor.opacity(colorScheme == .dark ? 0.16 : 0.085))
                     }
+                }
+            }
+            .overlay(alignment: .leading) {
+                if !isCompleted && (isOverdue || isDueToday) {
+                    Capsule(style: .continuous)
+                        .fill(isOverdue ? Color.red.opacity(0.85) : Color.orange.opacity(0.80))
+                        .frame(width: 3, height: 22)
+                        .padding(.leading, 5)
                 }
             }
             .overlay {
@@ -203,6 +225,7 @@ extension View {
         isHovering: Bool,
         isSelected: Bool,
         isOverdue: Bool,
+        isDueToday: Bool = false,
         isCompleted: Bool,
         accentColor: Color = AccentTheme.blue.color
     ) -> some View {
@@ -211,6 +234,7 @@ extension View {
                 isHovering: isHovering,
                 isSelected: isSelected,
                 isOverdue: isOverdue,
+                isDueToday: isDueToday,
                 isCompleted: isCompleted,
                 accentColor: accentColor
             )

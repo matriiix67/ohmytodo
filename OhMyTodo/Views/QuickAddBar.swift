@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Floating macOS 26 Liquid Glass quick-add bar with one-tap reminder presets.
+/// Floating macOS 26 Liquid Glass quick-add bar with natural-language time detection and one-tap presets.
 struct QuickAddBar: View {
     @Bindable var store: TodoStore
     let settings: AppSettings
@@ -8,6 +8,7 @@ struct QuickAddBar: View {
     @State private var draftTitle: String = ""
     @State private var draftReminderDate: Date?
     @State private var selectedPresetID: String?
+    @State private var dismissedSmartPhrase: String?
     @State private var isShowingDatePicker: Bool = false
     @FocusState private var isTitleFocused: Bool
 
@@ -19,6 +20,15 @@ struct QuickAddBar: View {
         Array(TodoSorter.presetDates(now: store.now).prefix(3))
     }
 
+    private var smartParseResult: SmartDateParseResult? {
+        guard draftReminderDate == nil else { return nil }
+        guard let result = SmartDateParser.parse(draftTitle, now: store.now) else { return nil }
+        if result.matchedPhrase == dismissedSmartPhrase {
+            return nil
+        }
+        return result
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             GlassEffectContainer(spacing: 10) {
@@ -28,7 +38,7 @@ struct QuickAddBar: View {
                         .foregroundStyle(isTitleFocused || canSubmit ? settings.accentColor : Color.secondary)
                         .animation(.easeOut(duration: 0.16), value: isTitleFocused || canSubmit)
 
-                    TextField("添加待办，按回车快速创建...", text: $draftTitle)
+                    TextField("添加待办，试试「明天 14:30 开会」...", text: $draftTitle)
                         .textFieldStyle(.plain)
                         .font(settings.font(size: 16, weight: .regular))
                         .focused($isTitleFocused)
@@ -39,6 +49,7 @@ struct QuickAddBar: View {
                             draftTitle = ""
                             draftReminderDate = nil
                             selectedPresetID = nil
+                            dismissedSmartPhrase = nil
                             return .handled
                         }
 
@@ -75,6 +86,33 @@ struct QuickAddBar: View {
                         .padding(.vertical, 5)
                         .glassEffect(.regular.tint(settings.accentColor.opacity(0.18)).interactive(), in: .capsule)
                         .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    } else if let smart = smartParseResult {
+                        HStack(spacing: 5) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(TodoSorter.formatReminderDate(smart.reminderDate, now: store.now))
+                                    .font(settings.font(size: 13, weight: .medium, minSize: 11.5, maxSize: 15))
+                                    .lineLimit(1)
+                            }
+
+                            Button {
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) {
+                                    dismissedSmartPhrase = smart.matchedPhrase
+                                }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("仅保留纯文本，不自动设提醒")
+                        }
+                        .foregroundStyle(settings.accentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .glassEffect(.regular.tint(settings.accentColor.opacity(0.16)).interactive(), in: .capsule)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                     }
 
                     Button {
@@ -102,6 +140,14 @@ struct QuickAddBar: View {
                     .regular.interactive(),
                     in: RoundedRectangle(cornerRadius: 20, style: .continuous)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(
+                            settings.accentColor.opacity(isTitleFocused ? 0.48 : 0.0),
+                            lineWidth: 1.1
+                        )
+                        .animation(.easeOut(duration: 0.18), value: isTitleFocused)
+                )
             }
 
             // One-click quick-time preset pills + custom picker pill
@@ -111,6 +157,7 @@ struct QuickAddBar: View {
                         ForEach(quickPresets) { preset in
                             let isSelected = selectedPresetID == preset.id
                             Button {
+                                HapticFeedback.perform(.alignment)
                                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                                     if isSelected {
                                         draftReminderDate = nil
@@ -190,20 +237,48 @@ struct QuickAddBar: View {
         .onChange(of: store.focusQuickAddToken) { _, _ in
             isTitleFocused = true
         }
+        .onChange(of: draftTitle) { _, newValue in
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                dismissedSmartPhrase = nil
+            } else if let dismissedSmartPhrase,
+                      SmartDateParser.parse(newValue, now: store.now)?.matchedPhrase != dismissedSmartPhrase {
+                self.dismissedSmartPhrase = nil
+            }
+        }
     }
 
     private func submit() {
         guard canSubmit else { return }
-        var effectiveReminderDate = draftReminderDate
-        if selectedPresetID == "1h" {
-            effectiveReminderDate = TodoSorter.presetDates(now: Date())
-                .first(where: { $0.id == "1h" })?.date ?? draftReminderDate
+
+        let finalTitle: String
+        let finalReminderDate: Date?
+
+        if let manualDate = draftReminderDate {
+            finalTitle = draftTitle
+            if selectedPresetID == "1h" {
+                finalReminderDate = TodoSorter.presetDates(now: Date())
+                    .first(where: { $0.id == "1h" })?.date ?? manualDate
+            } else {
+                finalReminderDate = manualDate
+            }
+        } else if let smart = smartParseResult {
+            let freshSmart = SmartDateParser.parse(draftTitle, now: Date()) ?? smart
+            finalTitle = freshSmart.cleanedTitle
+            finalReminderDate = freshSmart.reminderDate
+        } else {
+            finalTitle = draftTitle
+            finalReminderDate = nil
         }
+
         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-            store.addTodo(title: draftTitle, reminderDate: effectiveReminderDate)
-            draftTitle = ""
-            draftReminderDate = nil
-            selectedPresetID = nil
+            if store.addTodo(title: finalTitle, reminderDate: finalReminderDate) != nil {
+                HapticFeedback.perform(.alignment)
+                draftTitle = ""
+                draftReminderDate = nil
+                selectedPresetID = nil
+                dismissedSmartPhrase = nil
+            }
         }
         isTitleFocused = true
     }

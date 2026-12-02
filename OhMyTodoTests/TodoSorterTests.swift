@@ -187,4 +187,19 @@ final class TodoSorterTests: XCTestCase {
         let earlySample = makeDate(2026, 12, 2, 9, 5, 0)
         XCTAssertEqual(TodoSorter.formatTime(earlySample, calendar: calendar), "09:05")
     }
+
+    func testFormatRelativeReminderAndCompletedAt() {
+        let now = makeDate(2026, 12, 2, 14, 0, 0)
+
+        XCTAssertEqual(TodoSorter.formatRelativeReminder(makeDate(2026, 12, 2, 13, 59, 30), now: now, calendar: calendar), "刚刚逾期")
+        XCTAssertEqual(TodoSorter.formatRelativeReminder(makeDate(2026, 12, 2, 13, 45, 0), now: now, calendar: calendar), "已逾期 15 分钟")
+        XCTAssertEqual(TodoSorter.formatRelativeReminder(makeDate(2026, 12, 2, 11, 0, 0), now: now, calendar: calendar), "已逾期 3 小时")
+        XCTAssertEqual(TodoSorter.formatRelativeReminder(makeDate(2026, 12, 1, 9, 0, 0), now: now, calendar: calendar), "已逾期 · 昨天 09:00")
+        XCTAssertEqual(TodoSorter.formatRelativeReminder(makeDate(2026, 12, 2, 14, 25, 0), now: now, calendar: calendar), "25 分钟后 · 14:25")
+        XCTAssertEqual(TodoSorter.formatRelativeReminder(makeDate(2026, 12, 2, 18, 0, 0), now: now, calendar: calendar), "今天 18:00")
+
+        XCTAssertEqual(TodoSorter.formatCompletedAt(makeDate(2026, 12, 2, 10, 30, 0), now: now, calendar: calendar), "完成于 10:30")
+        XCTAssertEqual(TodoSorter.formatCompletedAt(makeDate(2026, 12, 1, 20, 15, 0), now: now, calendar: calendar), "完成于 昨天 20:15")
+        XCTAssertEqual(TodoSorter.formatCompletedAt(makeDate(2026, 11, 28, 8, 0, 0), now: now, calendar: calendar), "完成于 11月28日")
+    }
 }

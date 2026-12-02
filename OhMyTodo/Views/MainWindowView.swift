@@ -12,29 +12,49 @@ struct MainWindowView: View {
     @State private var isCompletedExpanded: Bool = false
     @State private var isConfirmingClearCompleted: Bool = false
     @State private var isHoveringClearFooterButton: Bool = false
+    @FocusState private var isSearchFieldFocused: Bool
+
+    private var trimmedSearchQuery: String {
+        store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         ZStack {
-            AmbientGlassBackdrop(accentColor: settings.accentColor, style: settings.glassStyle)
+            AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
 
             VStack(spacing: 0) {
                 headerBar
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 10)
 
                 if store.notificationAuthStatus == .denied {
                     notificationDeniedBanner
                         .padding(.horizontal, 20)
-                        .padding(.bottom, 12)
+                        .padding(.bottom, 10)
+                }
+
+                if store.isSearchVisible {
+                    searchBar
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
                 QuickAddBar(store: store, settings: settings)
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, store.items.isEmpty ? 14 : 10)
+
+                if !store.items.isEmpty {
+                    filterStrip
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 10)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
 
                 mainContentArea
             }
+            .animation(.spring(response: 0.28, dampingFraction: 0.85), value: store.isSearchVisible)
         }
         .frame(minWidth: 420, minHeight: 520)
         .containerBackground(.ultraThinMaterial, for: .window)
@@ -56,6 +76,7 @@ struct MainWindowView: View {
         }
         .alert("确认清理已完成待办？", isPresented: $isConfirmingClearCompleted) {
             Button("确认清理", role: .destructive) {
+                HapticFeedback.perform(.generic)
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                     store.clearCompleted()
                 }
@@ -69,48 +90,111 @@ struct MainWindowView: View {
                 isCompletedExpanded = false
             }
         }
+        .onChange(of: store.focusSearchToken) { _, _ in
+            isSearchFieldFocused = true
+        }
+        .onChange(of: store.isSearchVisible) { _, visible in
+            if visible {
+                isSearchFieldFocused = true
+            }
+        }
+        .onChange(of: store.toggleCompletedSectionToken) { _, _ in
+            guard store.completedCount > 0 else { return }
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                isCompletedExpanded.toggle()
+            }
+        }
     }
 
     // MARK: - Header
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(settings.accentColor)
-                        .symbolRenderingMode(.hierarchical)
+            HStack(alignment: .center, spacing: 10) {
+                todayProgressRing
 
+                VStack(alignment: .leading, spacing: 2) {
                     Text("OhMyTodo")
-                        .font(settings.font(size: 24, weight: .bold, minSize: 20, maxSize: 30))
-                }
+                        .font(settings.font(size: 21, weight: .bold, minSize: 18, maxSize: 27))
+                        .lineLimit(1)
 
-                Text(TodoSorter.formatHeaderDate(store.now))
-                    .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(TodoSorter.formatHeaderDate(store.now))
+                            .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        headerStatusChip
+                    }
+                }
             }
 
             Spacer(minLength: 6)
 
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    let isSearchActive = store.isSearchVisible || !trimmedSearchQuery.isEmpty
                     Button {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                            if store.isSearchVisible {
+                                store.searchQuery = ""
+                                store.isSearchVisible = false
+                            } else {
+                                store.requestSearchFocus()
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isSearchActive ? settings.accentColor : .secondary)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isSearchActive
+                            ? .regular.tint(settings.accentColor.opacity(0.20)).interactive()
+                            : .regular.interactive(),
+                        in: .circle
+                    )
+                    .help("搜索待办 (⌘F)")
+
+                    Button {
+                        HapticFeedback.perform(.levelChange)
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                            settings.alwaysOnTop.toggle()
+                        }
+                    } label: {
+                        Image(systemName: settings.alwaysOnTop ? "pin.fill" : "pin")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(settings.alwaysOnTop ? settings.accentColor : .secondary)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        settings.alwaysOnTop
+                            ? .regular.tint(settings.accentColor.opacity(0.20)).interactive()
+                            : .regular.interactive(),
+                        in: .circle
+                    )
+                    .help(settings.alwaysOnTop ? "取消窗口置顶 (⌘⇧P)" : "窗口置顶 (⌘⇧P)")
+
+                    Button {
+                        HapticFeedback.perform(.alignment)
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                             store.toggleBadgeMode()
                         }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Image(systemName: store.badgeMode == .todayAndOverdue ? "sun.max.fill" : "calendar")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(settings.accentColor)
                                 .contentTransition(.symbolEffect(.replace))
-                            Text("角标 · \(store.badgeMode.displayLabel)")
-                                .font(settings.font(size: 13, weight: .medium, minSize: 11.5, maxSize: 15))
+                            Text(store.badgeMode == .todayAndOverdue ? "今日" : "全部")
+                                .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .capsule)
@@ -120,14 +204,167 @@ struct MainWindowView: View {
                         openSettings()
                     } label: {
                         Image(systemName: "gearshape.fill")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.secondary)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
                     .help("打开设置 (⌘,)")
                 }
+            }
+        }
+    }
+
+    private var todayProgressRing: some View {
+        let todayTotal = store.todayCount + store.completedTodayCount
+        let progress: Double = todayTotal > 0 ? Double(store.completedTodayCount) / Double(todayTotal) : 0
+
+        return ZStack {
+            Circle()
+                .stroke(Color.primary.opacity(0.11), lineWidth: 2.4)
+
+            if todayTotal > 0 {
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(
+                        settings.accentColor,
+                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .animation(.spring(response: 0.42, dampingFraction: 0.82), value: progress)
+            }
+
+            Image(systemName: "checkmark")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(settings.accentColor)
+        }
+        .frame(width: 26, height: 26)
+        .help(todayTotal > 0 ? "今日完成进度 \(store.completedTodayCount)/\(todayTotal)" : "轻量专注")
+    }
+
+    @ViewBuilder
+    private var headerStatusChip: some View {
+        let todayTotal = store.todayCount + store.completedTodayCount
+        if store.overdueCount > 0 {
+            Text("· \(store.overdueCount) 项逾期")
+                .font(settings.font(size: 11.5, weight: .semibold, minSize: 10.5, maxSize: 14))
+                .foregroundStyle(.red)
+                .lineLimit(1)
+        } else if todayTotal > 0 {
+            Text("· 今日 \(store.completedTodayCount)/\(todayTotal)")
+                .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
+                .foregroundStyle(settings.accentColor)
+                .monospacedDigit()
+                .lineLimit(1)
+        } else {
+            Text("· 轻量专注")
+                .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+    }
+
+    // MARK: - Search & Filter Strip
+
+    private var searchBar: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                TextField("搜索待办标题...", text: $store.searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(settings.font(size: 14, weight: .regular, minSize: 12.5, maxSize: 17))
+                    .focused($isSearchFieldFocused)
+                    .onKeyPress(.escape) {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            store.searchQuery = ""
+                            store.isSearchVisible = false
+                        }
+                        return .handled
+                    }
+
+                if !store.searchQuery.isEmpty {
+                    Button {
+                        store.searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("清空搜索")
+                }
+
+                Button("关闭") {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                        store.searchQuery = ""
+                        store.isSearchVisible = false
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    private var filterStrip: some View {
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(TodoFilter.allCases) { filter in
+                    let isSelected = store.activeFilter == filter
+                    let count: Int = switch filter {
+                    case .all: store.activeCount
+                    case .today: store.todayCount
+                    case .scheduled: store.datedActiveCount
+                    }
+
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                            store.activeFilter = filter
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: filter.symbolName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+
+                            Text(filter.label)
+                                .font(settings.font(size: 12.5, weight: isSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15))
+                                .foregroundStyle(isSelected ? settings.accentColor : .primary)
+
+                            if count > 0 {
+                                Text("\(count)")
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+                            }
+
+                            if filter == .today && store.overdueCount > 0 {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 5, height: 5)
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isSelected
+                            ? .regular.tint(settings.accentColor.opacity(0.22)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+                }
+
+                Spacer()
             }
         }
     }
@@ -166,49 +403,134 @@ struct MainWindowView: View {
     // MARK: - Content & Floating Footer
 
     private var mainContentArea: some View {
-        ScrollView {
-            if store.items.isEmpty {
-                emptyStateView
-                    .padding(.horizontal, 24)
-                    .padding(.top, 52)
-                    .padding(.bottom, 28)
-            } else {
-                let sorted = store.sortedItems
-                let active = sorted.filter { !$0.isCompleted }
-                let completed = sorted.filter(\.isCompleted)
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                if store.items.isEmpty {
+                    emptyStateView
+                        .padding(.horizontal, 24)
+                        .padding(.top, 52)
+                        .padding(.bottom, 28)
+                } else {
+                    let filteredActive = store.filteredActiveItems()
+                    let filteredCompleted = store.filteredCompletedItems()
+                    let isUnfilteredAll = store.activeFilter == .all && trimmedSearchQuery.isEmpty
 
-                VStack(alignment: .leading, spacing: 14) {
-                    if !active.isEmpty {
-                        LazyVStack(spacing: 10) {
-                            ForEach(active) { item in
-                                TodoRowView(item: item, store: store, settings: settings)
-                                    .transition(.asymmetric(
-                                        insertion: .opacity.combined(with: .scale(scale: 0.97)),
-                                        removal: .opacity.combined(with: .scale(scale: 0.96))
-                                    ))
+                    if filteredActive.isEmpty && filteredCompleted.isEmpty {
+                        filteredEmptyView
+                            .padding(.horizontal, 24)
+                            .padding(.top, 42)
+                            .padding(.bottom, 28)
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            if isUnfilteredAll {
+                                if filteredActive.isEmpty && store.completedCount > 0 {
+                                    allDoneBanner
+                                } else {
+                                    unfilteredTieredSections
+                                }
+                            } else if !filteredActive.isEmpty {
+                                LazyVStack(spacing: 10) {
+                                    ForEach(filteredActive) { item in
+                                        rowView(for: item)
+                                    }
+                                }
+                            } else if filteredCompleted.isEmpty == false && !trimmedSearchQuery.isEmpty {
+                                // Only completed items matched search; show completed section below cleanly.
+                            } else {
+                                filteredEmptyView
+                            }
+
+                            if !filteredCompleted.isEmpty {
+                                completedSection(filteredCompleted)
                             }
                         }
-                    } else if store.completedCount > 0 {
-                        allDoneBanner
-                    }
-
-                    if !completed.isEmpty {
-                        completedSection(completed)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 6)
+                        .padding(.bottom, 24)
+                        .animation(
+                            .spring(response: 0.30, dampingFraction: 0.84),
+                            value: filteredActive.map(\.id) + filteredCompleted.map(\.id)
+                        )
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-                .animation(.spring(response: 0.30, dampingFraction: 0.84), value: sorted.map(\.id))
+            }
+            .onChange(of: store.selectedTodoID) { _, newID in
+                guard let newID else { return }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    scrollProxy.scrollTo(newID, anchor: .center)
+                }
+            }
+            .onMoveCommand { direction in
+                switch direction {
+                case .up:
+                    store.selectAdjacentTodo(delta: -1, includeCompleted: isCompletedExpanded)
+                case .down:
+                    store.selectAdjacentTodo(delta: 1, includeCompleted: isCompletedExpanded)
+                default:
+                    break
+                }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .safeAreaInset(edge: .bottom) {
+                floatingBottomOverlay
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 14)
+                    .padding(.top, 6)
             }
         }
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
-        .safeAreaInset(edge: .bottom) {
-            floatingBottomOverlay
-                .padding(.horizontal, 20)
-                .padding(.bottom, 14)
-                .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private var unfilteredTieredSections: some View {
+        let tiers: [(id: String, title: String, dotColor: Color, items: [TodoItem])] = [
+            ("overdue", "已逾期", .red, store.overdueItems),
+            ("today", "今天", .orange, store.todayItems),
+            ("upcoming", "即将到来", settings.accentColor, store.upcomingItems),
+            ("undated", "待安排", .secondary, store.undatedItems)
+        ]
+        let nonEmptyTiers = tiers.filter { !$0.items.isEmpty }
+        let showHeaders = nonEmptyTiers.count > 1
+
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(nonEmptyTiers, id: \.id) { tier in
+                VStack(alignment: .leading, spacing: 8) {
+                    if showHeaders {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(tier.dotColor.opacity(tier.id == "undated" ? 0.65 : 0.90))
+                                .frame(width: 6, height: 6)
+
+                            Text("\(tier.title) · \(tier.items.count)")
+                                .font(settings.font(size: 12.5, weight: .semibold, minSize: 11.5, maxSize: 15))
+                                .foregroundStyle(tier.id == "overdue" ? .red : .secondary)
+                                .monospacedDigit()
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.top, 2)
+                    }
+
+                    LazyVStack(spacing: 10) {
+                        ForEach(tier.items) { item in
+                            rowView(for: item)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func rowView(for item: TodoItem) -> some View {
+        TodoRowView(
+            item: item,
+            isSelected: store.selectedTodoID == item.id,
+            store: store,
+            settings: settings
+        )
+        .id(item.id)
+        .transition(.asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.97)),
+            removal: .opacity.combined(with: .scale(scale: 0.96))
+        ))
     }
 
     private var emptyStateView: some View {
@@ -227,7 +549,7 @@ struct MainWindowView: View {
                 Text("一切井然有序")
                     .font(settings.font(size: 20, weight: .semibold, minSize: 17, maxSize: 26))
 
-                Text("在上方输入待办按回车，或直接点选时间胶囊设提醒")
+                Text("试试输入「明天 14:30 开会」，或直接点选时间胶囊")
                     .font(settings.font(size: 14, minSize: 12.5, maxSize: 18))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -242,6 +564,34 @@ struct MainWindowView: View {
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var filteredEmptyView: some View {
+        VStack(spacing: 12) {
+            Image(systemName: !trimmedSearchQuery.isEmpty ? "magnifyingglass" : "tray")
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            Text(!trimmedSearchQuery.isEmpty ? "未找到匹配「\(trimmedSearchQuery)」的待办" : "当前筛选下没有待办")
+                .font(settings.font(size: 14.5, weight: .medium, minSize: 13, maxSize: 18))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Button(!trimmedSearchQuery.isEmpty ? "清除搜索" : "查看全部") {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+                    if !trimmedSearchQuery.isEmpty {
+                        store.searchQuery = ""
+                        store.isSearchVisible = false
+                    } else {
+                        store.activeFilter = .all
+                    }
+                }
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
     }
 
     private func shortcutHintPill(symbol: String, text: String) -> some View {
@@ -259,17 +609,23 @@ struct MainWindowView: View {
     }
 
     private var allDoneBanner: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: "sparkles")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(settings.accentColor)
-            Text("今日待办已全部清空")
-                .font(settings.font(size: 14.5, weight: .medium, minSize: 13, maxSize: 18))
-                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("全部搞定")
+                    .font(settings.font(size: 15, weight: .semibold, minSize: 13.5, maxSize: 18))
+                Text("已完成 \(store.completedCount) 项待办，享受片刻轻松")
+                    .font(settings.font(size: 12.5, weight: .regular, minSize: 11.5, maxSize: 15))
+                    .foregroundStyle(.secondary)
+            }
+
             Spacer()
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 13)
         .glassCardSurface(
             isHovering: false,
             isSelected: false,
@@ -312,8 +668,14 @@ struct MainWindowView: View {
             if isCompletedExpanded {
                 LazyVStack(spacing: 8) {
                     ForEach(completed) { item in
-                        TodoRowView(item: item, store: store, settings: settings)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        TodoRowView(
+                            item: item,
+                            isSelected: store.selectedTodoID == item.id,
+                            store: store,
+                            settings: settings
+                        )
+                        .id(item.id)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     }
                 }
             }
@@ -324,40 +686,48 @@ struct MainWindowView: View {
         VStack(spacing: 10) {
             if let undoMessage = store.undoBannerMessage {
                 GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "arrow.uturn.backward.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(settings.accentColor)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.uturn.backward.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(settings.accentColor)
 
-                        Text(undoMessage)
-                            .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
-                            .lineLimit(1)
+                            Text(undoMessage)
+                                .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
+                                .lineLimit(1)
 
-                        Spacer(minLength: 8)
+                            Spacer(minLength: 8)
 
-                        Button("撤销") {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                                store.undoLastDeletion()
+                            Button("撤销") {
+                                HapticFeedback.perform(.alignment)
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                    store.undoLastDeletion()
+                                }
                             }
-                        }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.small)
+                            .buttonStyle(.glassProminent)
+                            .controlSize(.small)
 
-                        Button {
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                store.dismissUndoBanner()
+                            Button {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    store.dismissUndoBanner()
+                                }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(4)
                             }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(4)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 10)
+                        .padding(.vertical, 8)
+
+                        UndoCountdownBar(accentColor: settings.accentColor)
+                            .id(store.undoBannerToken)
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 3)
                     }
-                    .padding(.leading, 14)
-                    .padding(.trailing, 10)
-                    .padding(.vertical, 8)
                     .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -442,6 +812,27 @@ struct MainWindowView: View {
             return "iCloud 已同步（\(TodoSorter.formatSyncTime(date))），点击立即同步"
         case .unavailable(let message), .error(let message):
             return "\(message)（点击重试）"
+        }
+    }
+}
+
+private struct UndoCountdownBar: View {
+    let accentColor: Color
+    @State private var remainingFraction: CGFloat = 1.0
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule(style: .continuous)
+                .fill(accentColor.opacity(0.65))
+                .frame(width: max(0, proxy.size.width * remainingFraction), height: 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 2)
+        .onAppear {
+            remainingFraction = 1.0
+            withAnimation(.linear(duration: 4.0)) {
+                remainingFraction = 0.0
+            }
         }
     }
 }

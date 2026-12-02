@@ -55,6 +55,26 @@ struct OhMyTodoApp: App {
                 .keyboardShortcut("n", modifiers: .command)
             }
             CommandGroup(after: .pasteboard) {
+                Button("编辑选中待办") {
+                    store.requestEditSelected()
+                }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(store.selectedTodoID == nil)
+
+                Button("修改提醒时间") {
+                    store.requestDatePickerSelected()
+                }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(store.selectedTodoID == nil)
+
+                Button("切换完成状态") {
+                    if let selectedID = store.selectedTodoID {
+                        store.toggleCompletion(id: selectedID)
+                    }
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(store.selectedTodoID == nil)
+
                 Button("删除选中待办") {
                     if let selectedID = store.selectedTodoID {
                         store.deleteTodo(id: selectedID)
@@ -62,6 +82,49 @@ struct OhMyTodoApp: App {
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(store.selectedTodoID == nil)
+
+                Divider()
+
+                Button("撤销上次删除") {
+                    store.undoLastDeletion()
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(store.undoBannerMessage == nil)
+            }
+            CommandMenu("列表") {
+                Button("搜索待办") {
+                    store.requestSearchFocus()
+                }
+                .keyboardShortcut("f", modifiers: .command)
+
+                Divider()
+
+                Button("全部待办") {
+                    store.activeFilter = .all
+                }
+                .keyboardShortcut("1", modifiers: .command)
+
+                Button("今日聚焦") {
+                    store.activeFilter = .today
+                }
+                .keyboardShortcut("2", modifiers: .command)
+
+                Button("日程安排") {
+                    store.activeFilter = .scheduled
+                }
+                .keyboardShortcut("3", modifiers: .command)
+
+                Divider()
+
+                Button("展开/折叠已完成") {
+                    store.requestToggleCompletedSection()
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+
+                Button("切换窗口置顶") {
+                    settings.alwaysOnTop.toggle()
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
             }
         }
 

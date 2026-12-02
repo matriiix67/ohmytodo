@@ -350,6 +350,55 @@ enum TodoSorter {
         return (hour, minute)
     }
 
+    /// Formats reminder date with live relative urgency for overdue & imminent reminders.
+    static func formatRelativeReminder(
+        _ date: Date,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> String {
+        let diff = date.timeIntervalSince(now)
+        if diff <= 0 {
+            let overdueSeconds = -diff
+            if overdueSeconds < 60 {
+                return "刚刚逾期"
+            }
+            let overdueMinutes = Int(overdueSeconds / 60)
+            if overdueMinutes < 60 {
+                return "已逾期 \(overdueMinutes) 分钟"
+            }
+            let overdueHours = Int(overdueSeconds / 3600)
+            if overdueHours < 24 {
+                return "已逾期 \(overdueHours) 小时"
+            }
+            return "已逾期 · \(formatReminderDate(date, now: now, calendar: calendar))"
+        }
+
+        if diff <= 3600 {
+            let minutes = max(1, Int(ceil(diff / 60)))
+            return "\(minutes) 分钟后 · \(formatTime(date, calendar: calendar))"
+        }
+
+        return formatReminderDate(date, now: now, calendar: calendar)
+    }
+
+    /// Formats completion timestamp concisely for completed items.
+    static func formatCompletedAt(
+        _ date: Date,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return "完成于 \(formatTime(date, calendar: calendar))"
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return "完成于 昨天 \(formatTime(date, calendar: calendar))"
+        }
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        return "完成于 \(month)月\(day)日"
+    }
+
     /// Formats time (`HH:mm`) without allocating a DateFormatter.
     static func formatTime(_ date: Date, calendar: Calendar = .current) -> String {
         let hour = calendar.component(.hour, from: date)

@@ -22,7 +22,7 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            AmbientGlassBackdrop(accentColor: settings.accentColor, style: settings.glassStyle)
+            AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {

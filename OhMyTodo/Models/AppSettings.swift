@@ -77,6 +77,28 @@ enum AccentTheme: String, CaseIterable, Identifiable, Sendable {
         case .green: return .green
         }
     }
+
+    var secondaryGlowColor: Color {
+        switch self {
+        case .blue: return .cyan
+        case .indigo: return .purple
+        case .teal: return .mint
+        case .orange: return .yellow
+        case .pink: return .purple
+        case .green: return .mint
+        }
+    }
+
+    var tertiaryGlowColor: Color {
+        switch self {
+        case .blue: return .indigo
+        case .indigo: return .cyan
+        case .teal: return .blue
+        case .orange: return .pink
+        case .pink: return .orange
+        case .green: return .teal
+        }
+    }
 }
 
 /// Backdrop glass intensity behind floating Liquid Glass elements.
