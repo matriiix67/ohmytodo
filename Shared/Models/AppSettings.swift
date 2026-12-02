@@ -1,10 +1,14 @@
+#if os(macOS)
 import AppKit
 import CoreText
+#elseif os(iOS)
+import UIKit
+#endif
 import Foundation
 import Observation
 import SwiftUI
 
-/// Appearance mode overriding or following macOS system Light/Dark appearance.
+/// Appearance mode overriding or following system Light/Dark appearance.
 enum AppAppearanceMode: String, CaseIterable, Identifiable, Sendable {
     case system
     case light
@@ -36,6 +40,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    #if os(macOS)
     var nsAppearance: NSAppearance? {
         switch self {
         case .system: return nil
@@ -43,6 +48,7 @@ enum AppAppearanceMode: String, CaseIterable, Identifiable, Sendable {
         case .dark: return NSAppearance(named: .darkAqua)
         }
     }
+    #endif
 }
 
 /// Curated accent colors used across Liquid Glass highlights and controls.
@@ -331,9 +337,15 @@ final class AppSettings {
         min(max(value, minFontSize), maxFontSize)
     }
 
-    /// Returns installed macOS font families with popular CJK/Latin choices prioritized at the top.
+    /// Returns installed platform font families with popular CJK/Latin choices prioritized at the top.
     nonisolated static func availableFontFamilies() -> [String] {
+        #if os(macOS)
         let familyNames = (CTFontManagerCopyAvailableFontFamilyNames() as? [String]) ?? []
+        #elseif os(iOS)
+        let familyNames = UIFont.familyNames
+        #else
+        let familyNames: [String] = []
+        #endif
         let installed = Set(familyNames)
         let preferred = [
             "PingFang SC",
@@ -355,10 +367,12 @@ final class AppSettings {
     }
 
     func syncNSAppearance() {
+        #if os(macOS)
         guard applySystemAppearance, let app = NSApp else { return }
         let target = appearanceMode.nsAppearance
         if app.appearance?.name != target?.name {
             app.appearance = target
         }
+        #endif
     }
 }

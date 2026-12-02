@@ -807,32 +807,11 @@ struct MainWindowView: View {
     private var footerSyncTooltip: String {
         switch store.syncState {
         case .disabled: return "iCloud 同步未激活（点击重试）"
-        case .syncing: return "正在同步到 iCloud Drive..."
+        case .syncing: return "正在同步到 iCloud..."
         case .synced(let date):
             return "iCloud 已同步（\(TodoSorter.formatSyncTime(date))），点击立即同步"
         case .unavailable(let message), .error(let message):
             return "\(message)（点击重试）"
-        }
-    }
-}
-
-private struct UndoCountdownBar: View {
-    let accentColor: Color
-    @State private var remainingFraction: CGFloat = 1.0
-
-    var body: some View {
-        GeometryReader { proxy in
-            Capsule(style: .continuous)
-                .fill(accentColor.opacity(0.65))
-                .frame(width: max(0, proxy.size.width * remainingFraction), height: 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(height: 2)
-        .onAppear {
-            remainingFraction = 1.0
-            withAnimation(.linear(duration: 4.0)) {
-                remainingFraction = 0.0
-            }
         }
     }
 }

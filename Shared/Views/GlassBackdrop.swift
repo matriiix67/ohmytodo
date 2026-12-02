@@ -1,19 +1,49 @@
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import SwiftUI
 
-/// Lightweight macOS trackpad/Force Touch haptic feedback guarded against XCTest side effects.
+/// Lightweight cross-platform haptic feedback guarded against XCTest side effects.
 enum HapticFeedback {
+    enum Style {
+        case generic
+        case alignment
+        case levelChange
+    }
+
     @MainActor
-    static func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern = .generic) {
+    static func perform(_ style: Style = .generic) {
         guard !RuntimeEnvironment.isRunningTests else { return }
+        #if os(macOS)
+        let pattern: NSHapticFeedbackManager.FeedbackPattern = switch style {
+        case .generic: .generic
+        case .alignment: .alignment
+        case .levelChange: .levelChange
+        }
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .default)
+        #elseif os(iOS)
+        switch style {
+        case .generic:
+            let generator = UIImpactFeedbackGenerator(style: .medium)
+            generator.impactOccurred()
+        case .alignment:
+            let generator = UISelectionFeedbackGenerator()
+            generator.selectionChanged()
+        case .levelChange:
+            let generator = UIImpactFeedbackGenerator(style: .light)
+            generator.impactOccurred()
+        }
+        #endif
     }
 }
 
-/// Ambient translucent backdrop giving macOS 26 Liquid Glass controls rich depth in both Light and Dark modes.
+/// Ambient translucent backdrop giving macOS 26 and iOS 26 Liquid Glass controls rich depth in both Light and Dark modes.
 struct AmbientGlassBackdrop: View {
     var accentTheme: AccentTheme = .blue
     var style: GlassBackdropStyle = .vivid
+    var showBaseCanvas: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -23,6 +53,36 @@ struct AmbientGlassBackdrop: View {
 
     var body: some View {
         ZStack {
+            #if os(iOS)
+            if showBaseCanvas {
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [
+                            Color(red: 0.05, green: 0.06, blue: 0.09),
+                            Color(red: 0.07, green: 0.08, blue: 0.12).opacity(0.96),
+                            Color.black
+                        ]
+                        : [
+                            Color(.systemGroupedBackground),
+                            Color(.systemGroupedBackground).opacity(0.95),
+                            Color(.secondarySystemGroupedBackground)
+                        ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                LinearGradient(
+                    colors: [
+                        accentColor.opacity(colorScheme == .dark ? 0.10 : 0.06),
+                        accentTheme.secondaryGlowColor.opacity(colorScheme == .dark ? 0.06 : 0.05),
+                        .clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            #endif
+
             if style == .frosted {
                 Rectangle()
                     .fill(.regularMaterial)
@@ -35,6 +95,10 @@ struct AmbientGlassBackdrop: View {
                     let primaryOpacity = glowOpacityPrimary
                     let secondaryOpacity = glowOpacitySecondary
 
+                    let circle1Size = max(w, 320) * 0.85
+                    let circle2Size = max(w, 300) * 0.78
+                    let circle3Size = max(w, 280) * 0.72
+
                     ZStack {
                         Circle()
                             .fill(
@@ -45,10 +109,10 @@ struct AmbientGlassBackdrop: View {
                                     ],
                                     center: .center,
                                     startRadius: 10,
-                                    endRadius: max(w, h) * 0.55
+                                    endRadius: circle1Size * 0.5
                                 )
                             )
-                            .frame(width: max(w, 320) * 0.85, height: max(w, 320) * 0.85)
+                            .frame(width: circle1Size, height: circle1Size)
                             .offset(x: -w * 0.28, y: -h * 0.30)
 
                         Circle()
@@ -60,10 +124,10 @@ struct AmbientGlassBackdrop: View {
                                     ],
                                     center: .center,
                                     startRadius: 10,
-                                    endRadius: max(w, h) * 0.50
+                                    endRadius: circle2Size * 0.5
                                 )
                             )
-                            .frame(width: max(w, 300) * 0.78, height: max(w, 300) * 0.78)
+                            .frame(width: circle2Size, height: circle2Size)
                             .offset(x: w * 0.32, y: h * 0.18)
 
                         Circle()
@@ -75,10 +139,10 @@ struct AmbientGlassBackdrop: View {
                                     ],
                                     center: .center,
                                     startRadius: 10,
-                                    endRadius: max(w, h) * 0.45
+                                    endRadius: circle3Size * 0.5
                                 )
                             )
-                            .frame(width: max(w, 280) * 0.72, height: max(w, 280) * 0.72)
+                            .frame(width: circle3Size, height: circle3Size)
                             .offset(x: -w * 0.22, y: h * 0.36)
                     }
                     .frame(width: w, height: h)
@@ -91,6 +155,15 @@ struct AmbientGlassBackdrop: View {
     }
 
     private var glowOpacityPrimary: Double {
+        #if os(iOS)
+        switch (style, colorScheme) {
+        case (.vivid, .dark): return 0.30
+        case (.vivid, _): return 0.24
+        case (.frosted, .dark): return 0.18
+        case (.frosted, _): return 0.14
+        case (.subtle, _): return 0.0
+        }
+        #else
         switch (style, colorScheme) {
         case (.vivid, .dark): return 0.20
         case (.vivid, _): return 0.13
@@ -98,9 +171,19 @@ struct AmbientGlassBackdrop: View {
         case (.frosted, _): return 0.07
         case (.subtle, _): return 0.0
         }
+        #endif
     }
 
     private var glowOpacitySecondary: Double {
+        #if os(iOS)
+        switch (style, colorScheme) {
+        case (.vivid, .dark): return 0.22
+        case (.vivid, _): return 0.16
+        case (.frosted, .dark): return 0.12
+        case (.frosted, _): return 0.09
+        case (.subtle, _): return 0.0
+        }
+        #else
         switch (style, colorScheme) {
         case (.vivid, .dark): return 0.14
         case (.vivid, _): return 0.09
@@ -108,6 +191,7 @@ struct AmbientGlassBackdrop: View {
         case (.frosted, _): return 0.045
         case (.subtle, _): return 0.0
         }
+        #endif
     }
 }
 
@@ -242,6 +326,29 @@ extension View {
     }
 }
 
+/// Animated 4-second countdown progress bar for the undo-deletion toast.
+struct UndoCountdownBar: View {
+    let accentColor: Color
+    @State private var remainingFraction: CGFloat = 1.0
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule(style: .continuous)
+                .fill(accentColor.opacity(0.65))
+                .frame(width: max(0, proxy.size.width * remainingFraction), height: 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 2)
+        .onAppear {
+            remainingFraction = 1.0
+            withAnimation(.linear(duration: 4.0)) {
+                remainingFraction = 0.0
+            }
+        }
+    }
+}
+
+#if os(macOS)
 /// Applies macOS floating window level when Always-on-Top is enabled.
 struct WindowLevelConfigurator: NSViewRepresentable {
     let alwaysOnTop: Bool
@@ -258,3 +365,4 @@ struct WindowLevelConfigurator: NSViewRepresentable {
         nsView.window?.level = alwaysOnTop ? .floating : .normal
     }
 }
+#endif

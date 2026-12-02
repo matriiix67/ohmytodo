@@ -7,34 +7,55 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		01BFA7C574A88F67C98E3584 /* TodoPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBB2473EC7CD80C35DFA5CC /* TodoPersistence.swift */; };
+		040B7135C33D74915E9A2827 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D85515EC2B885721013FC44 /* AppSettings.swift */; };
+		0E580ECB2040B355EAC314EE /* GlassBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */; };
 		1A3121E40A8B4FD410DF810F /* TodoPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEA13F0DCC047815EA6885E /* TodoPersistenceTests.swift */; };
 		1B4C06C2E05E741D208E27DD /* OhMyTodoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7C180460938A7F4ED6A070F /* OhMyTodoApp.swift */; };
 		1E748A6854026BF5C9EE3012 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A94C7B64B55DFCC6FB51588 /* SettingsView.swift */; };
+		2559BAC4DFDF2E24797D4262 /* TodoPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBB2473EC7CD80C35DFA5CC /* TodoPersistence.swift */; };
 		26DE86F7653DAE8F72F114F7 /* GlobalHotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68881FC203753CD1CCC4F09A /* GlobalHotKeyManager.swift */; };
+		33C5936FA57B76C5F096AE5A /* TodoSorter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E166FCB1049A487FB550D518 /* TodoSorter.swift */; };
 		35063B1F36A3541D6E576ED4 /* TodoStoreSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA19BF35B1EFDB51B7DB735 /* TodoStoreSyncTests.swift */; };
-		37DA240C0021DF87E6B8201B /* TodoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08844BA9C81C8F16D39EA32A /* TodoStore.swift */; };
-		53C2B48963E9CF15AF8E95C3 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5D6B31AA7BD0886AD1919B /* AppSettings.swift */; };
+		3702ECE20C5E1120CB958BA4 /* AppBadgeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D2D1DCD3120E52C588F0FDC /* AppBadgeService.swift */; };
+		3B03152EB38C2941156031DB /* TodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41033EEA8F940643E76D5500 /* TodoItem.swift */; };
+		4F370A6696262B2D9C623916 /* TodoSyncMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6072F042327E3908E145C0F9 /* TodoSyncMerger.swift */; };
+		517F8613EBDC72E203BD1F73 /* GlassBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */; };
 		54FC4852BA45A19991CC306F /* TodoSyncMergerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802C02D57B808888D696112F /* TodoSyncMergerTests.swift */; };
 		56BC5CDF802A05249DF6A9B8 /* TodoRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F5297AC7D2FAE6B3C697AF4 /* TodoRowView.swift */; };
+		57FF4228572F3E1FE6669D07 /* AppBadgeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D2D1DCD3120E52C588F0FDC /* AppBadgeService.swift */; };
+		58096FE879A855571CD8092A /* IOSTodoEditSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFA99BE86CD60AE7D177F45F /* IOSTodoEditSheet.swift */; };
 		5A6E91B4EA23D3447F99C1D9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 02C530B0C82A67D048B1B546 /* Assets.xcassets */; };
+		5BB258DA2309F4ADE20CD6BB /* OhMyTodoIOSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C056C4192D722E968454D9 /* OhMyTodoIOSTests.swift */; };
+		5D94AC12F5FB9943A8928423 /* TodoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545AFE87C9027E8FC68046EA /* TodoStore.swift */; };
 		5E608BB119C0A9BE9C89FACA /* SmartDateParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD91459014A501A12129E969 /* SmartDateParserTests.swift */; };
-		65E2EC02D8B974319A68943C /* ICloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FBE4089E38440FEF2166749 /* ICloudSyncService.swift */; };
+		677AA7072288A15D4F0FBB1B /* TodoSyncMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6072F042327E3908E145C0F9 /* TodoSyncMerger.swift */; };
+		6AFCEBBC05FD240516EFE34A /* TodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41033EEA8F940643E76D5500 /* TodoItem.swift */; };
+		6E8DADFAC91A029CCA5877DE /* ICloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB51B58B88671D742D627A29 /* ICloudSyncService.swift */; };
 		73C3A458087D53DFC46DA00A /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC95889A9B0E25E725CF5BE /* MainWindowView.swift */; };
-		84AEB3836EFF7C2614F5EDB9 /* GlassBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF9EEA5804752E003122FFF1 /* GlassBackdrop.swift */; };
+		747ED40F63EDA3620CB82E4B /* TodoSorter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E166FCB1049A487FB550D518 /* TodoSorter.swift */; };
+		7480876E03CF0A36B3D1EB3F /* SmartDateParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */; };
+		82DA01FC6FE0C1354BF6EF6D /* IOSQuickAddBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD18E5645B5B2AA2B579DB1 /* IOSQuickAddBar.swift */; };
+		8473BFC9C887EAE10023AE18 /* TodoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545AFE87C9027E8FC68046EA /* TodoStore.swift */; };
 		8509671ACE7196D0E9582C4A /* MenuBarPopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A3FCB164AEF2ED429B2C2D1 /* MenuBarPopoverView.swift */; };
+		8A6CD4DA816C19924D5C1CD8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2F4F8C64F82153F2784E85B9 /* Assets.xcassets */; };
+		94D257F20AC21C819D67CBD2 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 044E726C783BC661742DD4BC /* NotificationService.swift */; };
 		A38D3B430A8FE33FC922EE94 /* QuickAddBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D807E953E09385421D03089 /* QuickAddBar.swift */; };
+		A5B368B780BB51AFD29B7183 /* IOSDatePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B0C94E8FC7391DD00D487B /* IOSDatePickerSheet.swift */; };
+		AEC7E10D462E57A470D39E09 /* IOSTodoRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7C7DC964BDDFE5BE3EAA5C /* IOSTodoRowView.swift */; };
 		B2E09EB136D03A952F4A1552 /* TodoStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FB55D92E187BE6D7A5D8194 /* TodoStoreTests.swift */; };
-		B4B08B937589F20D7AFD4E1A /* DockBadgeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42E53F3BDC5406A8D729DCC8 /* DockBadgeService.swift */; };
-		BA488243C90DB956763CB52B /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BC7D1EE05A06672E6815040 /* NotificationService.swift */; };
+		BBACD614C2A0963B1A9CBDA1 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D85515EC2B885721013FC44 /* AppSettings.swift */; };
 		BD64475BABC5E2D8FF393260 /* TodoSorterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0694B38DE76EEA1FBEC31BB7 /* TodoSorterTests.swift */; };
-		C1748251853F1EE7B6962598 /* TodoSorter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 153D08984F065D02E7FBB7D8 /* TodoSorter.swift */; };
+		C5B18A108C5BDD992C15ECD1 /* SmartDateParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */; };
+		C6A7CC5C1F841456DBF756E9 /* IOSSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B8342299ABA175E492DC5B /* IOSSettingsView.swift */; };
 		CB0E9F4914D7F6CCFA9412C0 /* AppSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C45D28DB2CA64B2C3FD99FBF /* AppSettingsTests.swift */; };
 		CB381B1B3B36579B2DCF0159 /* DatePickerPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8BBC866804A9F1F647EC67F /* DatePickerPopover.swift */; };
+		D23AA890B93E98077181482F /* IOSAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B141985D755500304D785834 /* IOSAppDelegate.swift */; };
+		E1A3A81E6CBDE9567045290B /* IOSMainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C61D53245B7D8B2DAD5AEDBF /* IOSMainView.swift */; };
 		E4E59D93CEB713A08BA902A2 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC77131109E5AB0ADFADB1F5 /* AppDelegate.swift */; };
-		EB45206242526A369839D6F0 /* SmartDateParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0AD290FA4CA57339EFC070B /* SmartDateParser.swift */; };
-		ECC6395453318EF1CA4EF81C /* TodoPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F0A8D4F55A44F54603E2523 /* TodoPersistence.swift */; };
-		F34734B63C93F6B0B6682075 /* TodoSyncMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12C6EFE0174FD97B7D6CC266 /* TodoSyncMerger.swift */; };
-		F3BE06A1F87BED440D9F802A /* TodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7735B7AB3B3FB7599E355813 /* TodoItem.swift */; };
+		E9DD290328DFAE72AEB3A873 /* OhMyTodoIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ED9D43D059CFCD9C5D7D6AA /* OhMyTodoIOSApp.swift */; };
+		FA615F8C33C7746E2927CEB9 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 044E726C783BC661742DD4BC /* NotificationService.swift */; };
+		FF5A9AA5BB5EE5302154501B /* ICloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB51B58B88671D742D627A29 /* ICloudSyncService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,40 +66,61 @@
 			remoteGlobalIDString = 5C9D0C898DBBCF347899ED2F;
 			remoteInfo = OhMyTodo;
 		};
+		D642AF10C51236FFC89BA55E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 278F0D1873D4E7918385A709 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4FD499780849E3461CEB8DE8;
+			remoteInfo = OhMyTodoIOS;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		02C530B0C82A67D048B1B546 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		044E726C783BC661742DD4BC /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		0694B38DE76EEA1FBEC31BB7 /* TodoSorterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoSorterTests.swift; sourceTree = "<group>"; };
-		08844BA9C81C8F16D39EA32A /* TodoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStore.swift; sourceTree = "<group>"; };
+		0DD18E5645B5B2AA2B579DB1 /* IOSQuickAddBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSQuickAddBar.swift; sourceTree = "<group>"; };
 		0E46323DCD256ED1D9294AB5 /* OhMyTodo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OhMyTodo.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0FBE4089E38440FEF2166749 /* ICloudSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSyncService.swift; sourceTree = "<group>"; };
-		12C6EFE0174FD97B7D6CC266 /* TodoSyncMerger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoSyncMerger.swift; sourceTree = "<group>"; };
 		13964B71D1A8B7A4462304A8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		153D08984F065D02E7FBB7D8 /* TodoSorter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoSorter.swift; sourceTree = "<group>"; };
 		1A94C7B64B55DFCC6FB51588 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		1BC7D1EE05A06672E6815040 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
-		3F0A8D4F55A44F54603E2523 /* TodoPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoPersistence.swift; sourceTree = "<group>"; };
-		42E53F3BDC5406A8D729DCC8 /* DockBadgeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockBadgeService.swift; sourceTree = "<group>"; };
+		2A87BAB3191494693C67C4D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		2F4F8C64F82153F2784E85B9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		41033EEA8F940643E76D5500 /* TodoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoItem.swift; sourceTree = "<group>"; };
+		4D2D1DCD3120E52C588F0FDC /* AppBadgeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBadgeService.swift; sourceTree = "<group>"; };
 		4D807E953E09385421D03089 /* QuickAddBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAddBar.swift; sourceTree = "<group>"; };
+		545AFE87C9027E8FC68046EA /* TodoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStore.swift; sourceTree = "<group>"; };
 		5A3FCB164AEF2ED429B2C2D1 /* MenuBarPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPopoverView.swift; sourceTree = "<group>"; };
+		5C8350890044448B648C4AE7 /* OhMyTodoIOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OhMyTodoIOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5D85515EC2B885721013FC44 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		5EFF3076EE0F235BAC27C330 /* OhMyTodoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OhMyTodoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5F5297AC7D2FAE6B3C697AF4 /* TodoRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoRowView.swift; sourceTree = "<group>"; };
+		6072F042327E3908E145C0F9 /* TodoSyncMerger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoSyncMerger.swift; sourceTree = "<group>"; };
 		68881FC203753CD1CCC4F09A /* GlobalHotKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKeyManager.swift; sourceTree = "<group>"; };
-		7735B7AB3B3FB7599E355813 /* TodoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoItem.swift; sourceTree = "<group>"; };
+		68B8342299ABA175E492DC5B /* IOSSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSettingsView.swift; sourceTree = "<group>"; };
+		71C7C5BAD27BDA6BA72B9BCB /* OhMyTodoIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OhMyTodoIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		79C056C4192D722E968454D9 /* OhMyTodoIOSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OhMyTodoIOSTests.swift; sourceTree = "<group>"; };
+		7BBB2473EC7CD80C35DFA5CC /* TodoPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoPersistence.swift; sourceTree = "<group>"; };
 		802C02D57B808888D696112F /* TodoSyncMergerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoSyncMergerTests.swift; sourceTree = "<group>"; };
+		81B0C94E8FC7391DD00D487B /* IOSDatePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSDatePickerSheet.swift; sourceTree = "<group>"; };
 		8AC95889A9B0E25E725CF5BE /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
 		8AD982D4B9DDBA47E000922F /* OhMyTodo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OhMyTodo.entitlements; sourceTree = "<group>"; };
+		8ED9D43D059CFCD9C5D7D6AA /* OhMyTodoIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OhMyTodoIOSApp.swift; sourceTree = "<group>"; };
 		8FB55D92E187BE6D7A5D8194 /* TodoStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStoreTests.swift; sourceTree = "<group>"; };
-		9D5D6B31AA7BD0886AD1919B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		9DEA13F0DCC047815EA6885E /* TodoPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoPersistenceTests.swift; sourceTree = "<group>"; };
+		9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassBackdrop.swift; sourceTree = "<group>"; };
+		A54BF624AF88E37345690CC8 /* OhMyTodoIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OhMyTodoIOS.entitlements; sourceTree = "<group>"; };
+		B141985D755500304D785834 /* IOSAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSAppDelegate.swift; sourceTree = "<group>"; };
+		BE7C7DC964BDDFE5BE3EAA5C /* IOSTodoRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSTodoRowView.swift; sourceTree = "<group>"; };
 		BFA19BF35B1EFDB51B7DB735 /* TodoStoreSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStoreSyncTests.swift; sourceTree = "<group>"; };
 		C45D28DB2CA64B2C3FD99FBF /* AppSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsTests.swift; sourceTree = "<group>"; };
+		C61D53245B7D8B2DAD5AEDBF /* IOSMainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSMainView.swift; sourceTree = "<group>"; };
 		C8BBC866804A9F1F647EC67F /* DatePickerPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatePickerPopover.swift; sourceTree = "<group>"; };
-		CF9EEA5804752E003122FFF1 /* GlassBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassBackdrop.swift; sourceTree = "<group>"; };
-		D0AD290FA4CA57339EFC070B /* SmartDateParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartDateParser.swift; sourceTree = "<group>"; };
+		CB51B58B88671D742D627A29 /* ICloudSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSyncService.swift; sourceTree = "<group>"; };
+		D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartDateParser.swift; sourceTree = "<group>"; };
 		D7C180460938A7F4ED6A070F /* OhMyTodoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OhMyTodoApp.swift; sourceTree = "<group>"; };
 		DC77131109E5AB0ADFADB1F5 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		E166FCB1049A487FB550D518 /* TodoSorter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoSorter.swift; sourceTree = "<group>"; };
+		EFA99BE86CD60AE7D177F45F /* IOSTodoEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSTodoEditSheet.swift; sourceTree = "<group>"; };
 		FD91459014A501A12129E969 /* SmartDateParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartDateParserTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -86,11 +128,7 @@
 		315E28449BB617E721A57DD0 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-				42E53F3BDC5406A8D729DCC8 /* DockBadgeService.swift */,
 				68881FC203753CD1CCC4F09A /* GlobalHotKeyManager.swift */,
-				0FBE4089E38440FEF2166749 /* ICloudSyncService.swift */,
-				1BC7D1EE05A06672E6815040 /* NotificationService.swift */,
-				3F0A8D4F55A44F54603E2523 /* TodoPersistence.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -99,16 +137,37 @@
 			isa = PBXGroup;
 			children = (
 				0E46323DCD256ED1D9294AB5 /* OhMyTodo.app */,
+				71C7C5BAD27BDA6BA72B9BCB /* OhMyTodoIOS.app */,
+				5C8350890044448B648C4AE7 /* OhMyTodoIOSTests.xctest */,
 				5EFF3076EE0F235BAC27C330 /* OhMyTodoTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		46062187F3BC425002217374 /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				545AFE87C9027E8FC68046EA /* TodoStore.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		49A69F27E413138DFA9D021B /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */,
+			);
+			path = Views;
 			sourceTree = "<group>";
 		};
 		50C7E800ED808820C149261A = {
 			isa = PBXGroup;
 			children = (
 				87994EEB3D40580A667B8252 /* OhMyTodo */,
+				B2550E3C14227B9A6399F60D /* OhMyTodoIOS */,
+				B55EF96C6680602FB6713670 /* OhMyTodoIOSTests */,
 				9150EC873735984FCF6AEDBE /* OhMyTodoTests */,
+				6DAF9EF0F4B775DADF427BA1 /* Shared */,
 				3D58C172DA931549E86DF63C /* Products */,
 			);
 			sourceTree = "<group>";
@@ -117,7 +176,6 @@
 			isa = PBXGroup;
 			children = (
 				C8BBC866804A9F1F647EC67F /* DatePickerPopover.swift */,
-				CF9EEA5804752E003122FFF1 /* GlassBackdrop.swift */,
 				8AC95889A9B0E25E725CF5BE /* MainWindowView.swift */,
 				5A3FCB164AEF2ED429B2C2D1 /* MenuBarPopoverView.swift */,
 				4D807E953E09385421D03089 /* QuickAddBar.swift */,
@@ -127,16 +185,24 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
-		6C315F44B1F2AAFAC4D80150 /* Models */ = {
+		6DAF9EF0F4B775DADF427BA1 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
-				9D5D6B31AA7BD0886AD1919B /* AppSettings.swift */,
-				D0AD290FA4CA57339EFC070B /* SmartDateParser.swift */,
-				7735B7AB3B3FB7599E355813 /* TodoItem.swift */,
-				153D08984F065D02E7FBB7D8 /* TodoSorter.swift */,
-				12C6EFE0174FD97B7D6CC266 /* TodoSyncMerger.swift */,
+				BE33AB6CB24EC016927816FA /* Models */,
+				EE6FAC0C60F2553B39190D05 /* Services */,
+				46062187F3BC425002217374 /* Store */,
+				49A69F27E413138DFA9D021B /* Views */,
 			);
-			path = Models;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		6F34F436C64155A107411C00 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B141985D755500304D785834 /* IOSAppDelegate.swift */,
+				8ED9D43D059CFCD9C5D7D6AA /* OhMyTodoIOSApp.swift */,
+			);
+			path = App;
 			sourceTree = "<group>";
 		};
 		87994EEB3D40580A667B8252 /* OhMyTodo */ = {
@@ -146,9 +212,7 @@
 				13964B71D1A8B7A4462304A8 /* Info.plist */,
 				8AD982D4B9DDBA47E000922F /* OhMyTodo.entitlements */,
 				F9003906DBC22018657D43FD /* App */,
-				6C315F44B1F2AAFAC4D80150 /* Models */,
 				315E28449BB617E721A57DD0 /* Services */,
-				C3E5670813F7BF11B23B6048 /* Store */,
 				5628D9B7947BAF5C9FEA776E /* Views */,
 			);
 			path = OhMyTodo;
@@ -168,12 +232,60 @@
 			path = OhMyTodoTests;
 			sourceTree = "<group>";
 		};
-		C3E5670813F7BF11B23B6048 /* Store */ = {
+		B2550E3C14227B9A6399F60D /* OhMyTodoIOS */ = {
 			isa = PBXGroup;
 			children = (
-				08844BA9C81C8F16D39EA32A /* TodoStore.swift */,
+				2F4F8C64F82153F2784E85B9 /* Assets.xcassets */,
+				2A87BAB3191494693C67C4D1 /* Info.plist */,
+				A54BF624AF88E37345690CC8 /* OhMyTodoIOS.entitlements */,
+				6F34F436C64155A107411C00 /* App */,
+				C09BF0D2B6F51FCC0ADACFAA /* Views */,
 			);
-			path = Store;
+			path = OhMyTodoIOS;
+			sourceTree = "<group>";
+		};
+		B55EF96C6680602FB6713670 /* OhMyTodoIOSTests */ = {
+			isa = PBXGroup;
+			children = (
+				79C056C4192D722E968454D9 /* OhMyTodoIOSTests.swift */,
+			);
+			path = OhMyTodoIOSTests;
+			sourceTree = "<group>";
+		};
+		BE33AB6CB24EC016927816FA /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				5D85515EC2B885721013FC44 /* AppSettings.swift */,
+				D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */,
+				41033EEA8F940643E76D5500 /* TodoItem.swift */,
+				E166FCB1049A487FB550D518 /* TodoSorter.swift */,
+				6072F042327E3908E145C0F9 /* TodoSyncMerger.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		C09BF0D2B6F51FCC0ADACFAA /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				81B0C94E8FC7391DD00D487B /* IOSDatePickerSheet.swift */,
+				C61D53245B7D8B2DAD5AEDBF /* IOSMainView.swift */,
+				0DD18E5645B5B2AA2B579DB1 /* IOSQuickAddBar.swift */,
+				68B8342299ABA175E492DC5B /* IOSSettingsView.swift */,
+				EFA99BE86CD60AE7D177F45F /* IOSTodoEditSheet.swift */,
+				BE7C7DC964BDDFE5BE3EAA5C /* IOSTodoRowView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		EE6FAC0C60F2553B39190D05 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				4D2D1DCD3120E52C588F0FDC /* AppBadgeService.swift */,
+				CB51B58B88671D742D627A29 /* ICloudSyncService.swift */,
+				044E726C783BC661742DD4BC /* NotificationService.swift */,
+				7BBB2473EC7CD80C35DFA5CC /* TodoPersistence.swift */,
+			);
+			path = Services;
 			sourceTree = "<group>";
 		};
 		F9003906DBC22018657D43FD /* App */ = {
@@ -188,6 +300,42 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		009F04B6B760DA27A2CA8BDD /* OhMyTodoIOSTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0852C039B73F54E6AB40D3D /* Build configuration list for PBXNativeTarget "OhMyTodoIOSTests" */;
+			buildPhases = (
+				21E491E3C99730822E3F8BEA /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E04B91586C2B5F6E67DF2834 /* PBXTargetDependency */,
+			);
+			name = OhMyTodoIOSTests;
+			packageProductDependencies = (
+			);
+			productName = OhMyTodoIOSTests;
+			productReference = 5C8350890044448B648C4AE7 /* OhMyTodoIOSTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		4FD499780849E3461CEB8DE8 /* OhMyTodoIOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EEBE4E6BC525ADCEF7DEEF96 /* Build configuration list for PBXNativeTarget "OhMyTodoIOS" */;
+			buildPhases = (
+				2EC3E2AD4F37B5B8917462B6 /* Sources */,
+				79C1037D5148566CB07DF3CF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OhMyTodoIOS;
+			packageProductDependencies = (
+			);
+			productName = OhMyTodoIOS;
+			productReference = 71C7C5BAD27BDA6BA72B9BCB /* OhMyTodoIOS.app */;
+			productType = "com.apple.product-type.application";
+		};
 		5C9D0C898DBBCF347899ED2F /* OhMyTodo */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 99B483BCAB8972B7C0B199CA /* Build configuration list for PBXNativeTarget "OhMyTodo" */;
@@ -233,13 +381,21 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					009F04B6B760DA27A2CA8BDD = {
+						DevelopmentTeam = G8988UGJ38;
+						ProvisioningStyle = Automatic;
+					};
+					4FD499780849E3461CEB8DE8 = {
+						DevelopmentTeam = G8988UGJ38;
+						ProvisioningStyle = Automatic;
+					};
 					5C9D0C898DBBCF347899ED2F = {
-						DevelopmentTeam = "";
-						ProvisioningStyle = Manual;
+						DevelopmentTeam = G8988UGJ38;
+						ProvisioningStyle = Automatic;
 					};
 					C0DA095FD3415855097AD458 = {
-						DevelopmentTeam = "";
-						ProvisioningStyle = Manual;
+						DevelopmentTeam = G8988UGJ38;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -259,6 +415,8 @@
 			targets = (
 				5C9D0C898DBBCF347899ED2F /* OhMyTodo */,
 				C0DA095FD3415855097AD458 /* OhMyTodoTests */,
+				4FD499780849E3461CEB8DE8 /* OhMyTodoIOS */,
+				009F04B6B760DA27A2CA8BDD /* OhMyTodoIOSTests */,
 			);
 		};
 /* End PBXProject section */
@@ -272,9 +430,51 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		79C1037D5148566CB07DF3CF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8A6CD4DA816C19924D5C1CD8 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		21E491E3C99730822E3F8BEA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5BB258DA2309F4ADE20CD6BB /* OhMyTodoIOSTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2EC3E2AD4F37B5B8917462B6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3702ECE20C5E1120CB958BA4 /* AppBadgeService.swift in Sources */,
+				BBACD614C2A0963B1A9CBDA1 /* AppSettings.swift in Sources */,
+				0E580ECB2040B355EAC314EE /* GlassBackdrop.swift in Sources */,
+				6E8DADFAC91A029CCA5877DE /* ICloudSyncService.swift in Sources */,
+				D23AA890B93E98077181482F /* IOSAppDelegate.swift in Sources */,
+				A5B368B780BB51AFD29B7183 /* IOSDatePickerSheet.swift in Sources */,
+				E1A3A81E6CBDE9567045290B /* IOSMainView.swift in Sources */,
+				82DA01FC6FE0C1354BF6EF6D /* IOSQuickAddBar.swift in Sources */,
+				C6A7CC5C1F841456DBF756E9 /* IOSSettingsView.swift in Sources */,
+				58096FE879A855571CD8092A /* IOSTodoEditSheet.swift in Sources */,
+				AEC7E10D462E57A470D39E09 /* IOSTodoRowView.swift in Sources */,
+				94D257F20AC21C819D67CBD2 /* NotificationService.swift in Sources */,
+				E9DD290328DFAE72AEB3A873 /* OhMyTodoIOSApp.swift in Sources */,
+				7480876E03CF0A36B3D1EB3F /* SmartDateParser.swift in Sources */,
+				3B03152EB38C2941156031DB /* TodoItem.swift in Sources */,
+				01BFA7C574A88F67C98E3584 /* TodoPersistence.swift in Sources */,
+				747ED40F63EDA3620CB82E4B /* TodoSorter.swift in Sources */,
+				5D94AC12F5FB9943A8928423 /* TodoStore.swift in Sources */,
+				677AA7072288A15D4F0FBB1B /* TodoSyncMerger.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C0589A408DE38EE383307E22 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -293,26 +493,26 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				57FF4228572F3E1FE6669D07 /* AppBadgeService.swift in Sources */,
 				E4E59D93CEB713A08BA902A2 /* AppDelegate.swift in Sources */,
-				53C2B48963E9CF15AF8E95C3 /* AppSettings.swift in Sources */,
+				040B7135C33D74915E9A2827 /* AppSettings.swift in Sources */,
 				CB381B1B3B36579B2DCF0159 /* DatePickerPopover.swift in Sources */,
-				B4B08B937589F20D7AFD4E1A /* DockBadgeService.swift in Sources */,
-				84AEB3836EFF7C2614F5EDB9 /* GlassBackdrop.swift in Sources */,
+				517F8613EBDC72E203BD1F73 /* GlassBackdrop.swift in Sources */,
 				26DE86F7653DAE8F72F114F7 /* GlobalHotKeyManager.swift in Sources */,
-				65E2EC02D8B974319A68943C /* ICloudSyncService.swift in Sources */,
+				FF5A9AA5BB5EE5302154501B /* ICloudSyncService.swift in Sources */,
 				73C3A458087D53DFC46DA00A /* MainWindowView.swift in Sources */,
 				8509671ACE7196D0E9582C4A /* MenuBarPopoverView.swift in Sources */,
-				BA488243C90DB956763CB52B /* NotificationService.swift in Sources */,
+				FA615F8C33C7746E2927CEB9 /* NotificationService.swift in Sources */,
 				1B4C06C2E05E741D208E27DD /* OhMyTodoApp.swift in Sources */,
 				A38D3B430A8FE33FC922EE94 /* QuickAddBar.swift in Sources */,
 				1E748A6854026BF5C9EE3012 /* SettingsView.swift in Sources */,
-				EB45206242526A369839D6F0 /* SmartDateParser.swift in Sources */,
-				F3BE06A1F87BED440D9F802A /* TodoItem.swift in Sources */,
-				ECC6395453318EF1CA4EF81C /* TodoPersistence.swift in Sources */,
+				C5B18A108C5BDD992C15ECD1 /* SmartDateParser.swift in Sources */,
+				6AFCEBBC05FD240516EFE34A /* TodoItem.swift in Sources */,
+				2559BAC4DFDF2E24797D4262 /* TodoPersistence.swift in Sources */,
 				56BC5CDF802A05249DF6A9B8 /* TodoRowView.swift in Sources */,
-				C1748251853F1EE7B6962598 /* TodoSorter.swift in Sources */,
-				37DA240C0021DF87E6B8201B /* TodoStore.swift in Sources */,
-				F34734B63C93F6B0B6682075 /* TodoSyncMerger.swift in Sources */,
+				33C5936FA57B76C5F096AE5A /* TodoSorter.swift in Sources */,
+				8473BFC9C887EAE10023AE18 /* TodoStore.swift in Sources */,
+				4F370A6696262B2D9C623916 /* TodoSyncMerger.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -324,6 +524,11 @@
 			target = 5C9D0C898DBBCF347899ED2F /* OhMyTodo */;
 			targetProxy = A7CDEE886FFFAB2B3805EF79 /* PBXContainerItemProxy */;
 		};
+		E04B91586C2B5F6E67DF2834 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4FD499780849E3461CEB8DE8 /* OhMyTodoIOS */;
+			targetProxy = D642AF10C51236FFC89BA55E /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -334,12 +539,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = OhMyTodo/OhMyTodo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OhMyTodo/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.app;
 				SDKROOT = macosx;
 			};
@@ -356,9 +563,28 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.tests;
 				SDKROOT = macosx;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OhMyTodo.app/Contents/MacOS/OhMyTodo";
+			};
+			name = Debug;
+		};
+		3771A44DFEAE808C7F779060 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.ios.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OhMyTodo.app/OhMyTodo";
 			};
 			name = Debug;
 		};
@@ -369,12 +595,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = OhMyTodo/OhMyTodo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OhMyTodo/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.app;
 				SDKROOT = macosx;
 			};
@@ -413,12 +641,10 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_HARDENED_RUNTIME = NO;
+				DEVELOPMENT_TEAM = G8988UGJ38;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -435,12 +661,12 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
@@ -458,11 +684,60 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.tests;
 				SDKROOT = macosx;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OhMyTodo.app/Contents/MacOS/OhMyTodo";
 			};
 			name = Release;
+		};
+		938E09371D2158DB4E1BBAF5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = OhMyTodoIOS/OhMyTodoIOS.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OhMyTodoIOS/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.app;
+				PRODUCT_MODULE_NAME = OhMyTodoIOS;
+				PRODUCT_NAME = OhMyTodo;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B9D269E292FBB3AB10F28975 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = OhMyTodoIOS/OhMyTodoIOS.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OhMyTodoIOS/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.app;
+				PRODUCT_MODULE_NAME = OhMyTodoIOS;
+				PRODUCT_NAME = OhMyTodo;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 		C1A44241DB2C06FB495477C7 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -497,12 +772,10 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = "";
-				ENABLE_HARDENED_RUNTIME = NO;
+				DEVELOPMENT_TEAM = G8988UGJ38;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -513,14 +786,32 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		FBE5E8E82F307F8E1FE8F89D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ohmytodo.ios.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OhMyTodo.app/OhMyTodo";
 			};
 			name = Release;
 		};
@@ -545,11 +836,29 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		C0852C039B73F54E6AB40D3D /* Build configuration list for PBXNativeTarget "OhMyTodoIOSTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3771A44DFEAE808C7F779060 /* Debug */,
+				FBE5E8E82F307F8E1FE8F89D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		D2B62837DE859D3FBE38F62E /* Build configuration list for PBXProject "OhMyTodo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				48FA81305B380BC759E8B968 /* Debug */,
 				C1A44241DB2C06FB495477C7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EEBE4E6BC525ADCEF7DEEF96 /* Build configuration list for PBXNativeTarget "OhMyTodoIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B9D269E292FBB3AB10F28975 /* Debug */,
+				938E09371D2158DB4E1BBAF5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

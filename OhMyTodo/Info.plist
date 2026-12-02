@@ -23,8 +23,20 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>OhMyTodo 需要访问 iCloud Drive 文件夹以在多台 Mac 之间同步您的待办列表。</string>
+	<string>OhMyTodo 需要访问 iCloud 云盘以在您的 Mac 与 iPhone 之间同步待办列表。</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 OhMyTodo.</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.ohmytodo.app</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>OhMyTodo</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

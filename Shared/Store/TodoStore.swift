@@ -1,9 +1,13 @@
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import Foundation
 import Observation
 import os
 
-/// Central observable state store coordinating persistence, notifications, iCloud sync, and Dock badge updates.
+/// Central observable state store coordinating persistence, notifications, iCloud sync, and app icon badge updates.
 @MainActor
 @Observable
 final class TodoStore {
@@ -429,9 +433,10 @@ final class TodoStore {
     @discardableResult
     func setICloudSyncEnabled(_ enabled: Bool) async -> Bool {
         if enabled {
-            guard cloudSyncService.isAvailable else {
+            let available = await cloudSyncService.resolveAvailability()
+            guard available else {
                 isICloudSyncEnabled = false
-                syncState = .unavailable("未检测到 iCloud Drive，请先在系统设置中开启 iCloud 云盘")
+                syncState = .unavailable("未检测到 iCloud 容器，请确认设备已登录 Apple 账号并开启 iCloud 云盘")
                 return false
             }
 
@@ -507,7 +512,7 @@ final class TodoStore {
                 syncState = .synced(Date())
             } catch {
                 if Self.isPermissionError(error) {
-                    syncState = .error("无权访问 iCloud Drive，请在「系统设置 → 隐私与安全性 → 文件与文件夹」中允许 OhMyTodo 访问")
+                    syncState = .error("无权访问 iCloud 容器，请在系统设置中确认已允许 OhMyTodo 使用 iCloud 云盘")
                 } else {
                     syncState = .error("同步失败：\(error.localizedDescription)")
                 }
@@ -538,6 +543,7 @@ final class TodoStore {
             }
         }
 
+        #if os(macOS)
         wakeTask = Task { @MainActor [weak self] in
             for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification) {
                 guard !Task.isCancelled else { break }
@@ -558,6 +564,25 @@ final class TodoStore {
                 }
             }
         }
+        #elseif os(iOS)
+        wakeTask = Task { @MainActor [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didEnterBackgroundNotification) {
+                guard !Task.isCancelled else { break }
+                self?.flushPendingSave()
+            }
+        }
+
+        activeTask = Task { @MainActor [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
+                guard !Task.isCancelled else { break }
+                self?.refreshNow()
+                await self?.refreshNotificationAuthStatus()
+                if self?.isICloudSyncEnabled == true {
+                    await self?.syncWithCloudNow()
+                }
+            }
+        }
+        #endif
     }
 
     // MARK: - Private Helpers

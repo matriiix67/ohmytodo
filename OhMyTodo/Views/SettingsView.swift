@@ -433,7 +433,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("数据同步至 iCloud Drive/OhMyTodo/todos.json，多台 Mac 自动合并更新。")
+                Text("通过共享 iCloud 容器（iCloud.com.ohmytodo.app）在 Mac 与 iPhone 之间自动同步并无冲突合并。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }

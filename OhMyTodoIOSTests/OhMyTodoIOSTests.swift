@@ -1,0 +1,139 @@
+import XCTest
+@testable import OhMyTodoIOS
+
+@MainActor
+private final class IOSTestNotificationService: NotificationServiceProtocol, @unchecked Sendable {
+    var scheduledIDs: [UUID] = []
+    var canceledIDs: [UUID] = []
+
+    func configureCategories() {}
+    func requestAuthorization() async -> NotificationAuthStatus { .authorized }
+    func currentAuthorizationStatus() async -> NotificationAuthStatus { .authorized }
+    func schedule(for item: TodoItem) { scheduledIDs.append(item.id) }
+    func cancel(for id: UUID) { canceledIDs.append(id) }
+    func syncAll(items: [TodoItem]) {}
+    func sendTestNotification(delaySeconds: TimeInterval) async -> NotificationTestResult { .scheduled }
+}
+
+@MainActor
+private final class IOSTestBadgeService: AppBadgeServiceProtocol, @unchecked Sendable {
+    var latestCount: Int = 0
+
+    func updateBadge(count: Int) {
+        latestCount = count
+    }
+}
+
+@MainActor
+final class OhMyTodoIOSTests: XCTestCase {
+    private var rootDir: URL!
+    private var suiteName: String!
+
+    override func setUp() async throws {
+        rootDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("OhMyTodoIOSTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: true)
+        suiteName = "com.ohmytodo.ios.tests.\(UUID().uuidString)"
+    }
+
+    override func tearDown() async throws {
+        if let suiteName {
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        }
+        if let rootDir {
+            try? FileManager.default.removeItem(at: rootDir)
+        }
+    }
+
+    func testIOSTodoStoreAndSmartDateParserWorkEndToEnd() {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let badge = IOSTestBadgeService()
+        let notifications = IOSTestNotificationService()
+        let store = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("todos.json")),
+            notificationService: notifications,
+            dockBadgeService: badge,
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: rootDir.appendingPathComponent("Cloud")),
+            userDefaults: defaults,
+            autoStart: false
+        )
+
+        let todayNoon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let parsed = SmartDateParser.parse("1小时后 开会", now: todayNoon)
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.cleanedTitle, "开会")
+
+        let added = store.addTodo(title: parsed!.cleanedTitle, reminderDate: parsed!.reminderDate)
+        XCTAssertNotNil(added)
+        XCTAssertEqual(store.activeCount, 1)
+        XCTAssertEqual(store.badgeCount, 1)
+        XCTAssertEqual(badge.latestCount, 1)
+        XCTAssertEqual(notifications.scheduledIDs, [added!.id])
+
+        store.toggleCompletion(id: added!.id)
+        XCTAssertEqual(store.activeCount, 0)
+        XCTAssertEqual(store.completedCount, 1)
+        XCTAssertEqual(badge.latestCount, 0)
+    }
+
+    func testIOSAppSettingsLoadsSystemFonts() {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let settings = AppSettings(userDefaults: defaults, applySystemAppearance: false)
+
+        XCTAssertEqual(settings.appearanceMode, .system)
+        XCTAssertEqual(settings.accentTheme, .blue)
+        XCTAssertFalse(AppSettings.availableFontFamilies().isEmpty)
+    }
+
+    func testCrossDeviceICloudSyncMergesAndPropagatesDeletions() async throws {
+        let cloudRoot = rootDir.appendingPathComponent("SharedICloud", isDirectory: true)
+        try FileManager.default.createDirectory(at: cloudRoot, withIntermediateDirectories: true)
+
+        let macDefaults = UserDefaults(suiteName: "\(suiteName!).mac")!
+        let iosDefaults = UserDefaults(suiteName: "\(suiteName!).ios")!
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: "\(suiteName!).mac")
+            UserDefaults.standard.removePersistentDomain(forName: "\(suiteName!).ios")
+        }
+
+        let macStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("mac/todos.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: IOSTestBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRoot),
+            userDefaults: macDefaults,
+            autoStart: false
+        )
+        let iosBadge = IOSTestBadgeService()
+        let iosStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("ios/todos.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: iosBadge,
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRoot),
+            userDefaults: iosDefaults,
+            autoStart: false
+        )
+
+        let todayNoon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let macTask = macStore.addTodo(title: "Mac 创建的待办", reminderDate: todayNoon)!
+        let iosTask = iosStore.addTodo(title: "iPhone 创建的待办", reminderDate: nil)!
+
+        let macEnabled = await macStore.setICloudSyncEnabled(true)
+        let iosEnabled = await iosStore.setICloudSyncEnabled(true)
+        XCTAssertTrue(macEnabled)
+        XCTAssertTrue(iosEnabled)
+
+        XCTAssertEqual(Set(iosStore.items.map(\.id)), Set([macTask.id, iosTask.id]))
+        XCTAssertEqual(iosBadge.latestCount, 1)
+
+        await macStore.syncWithCloudNow()
+        XCTAssertEqual(Set(macStore.items.map(\.id)), Set([macTask.id, iosTask.id]))
+
+        await macStore.setICloudSyncEnabled(false)
+        await iosStore.setICloudSyncEnabled(false)
+    }
+
+    func testDefaultICloudContainerIdentifierMatchesEntitlements() {
+        XCTAssertEqual(ICloudDriveSyncService.defaultContainerIdentifier, "iCloud.com.ohmytodo.app")
+    }
+}
