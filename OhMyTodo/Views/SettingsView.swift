@@ -57,47 +57,7 @@ struct SettingsView: View {
     // MARK: - Live Preview Card
 
     private var previewSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("实时效果预览", symbol: "sparkles")
-
-            HStack(spacing: 12) {
-                Image(systemName: "circle")
-                    .font(.system(size: min(max(22 * settings.fontScale, 18), 28), weight: .medium))
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.48) : Color.black.opacity(0.36))
-                    .frame(width: 26, height: 26)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("下午 15:00 评审产品设计")
-                        .font(settings.font(size: 16, weight: .medium))
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.88))
-
-                    HStack(spacing: 5) {
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text("今天 15:00")
-                            .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15))
-                    }
-                    .foregroundStyle(settings.accentColor)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(settings.accentColor.opacity(0.14))
-                    )
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .glassCardSurface(
-                isHovering: false,
-                isSelected: true,
-                isOverdue: false,
-                isCompleted: false,
-                accentColor: settings.accentColor
-            )
-        }
+        SettingsLivePreviewCard(settings: settings)
     }
 
     // MARK: - Section 1: Appearance & Theme
@@ -256,7 +216,7 @@ struct SettingsView: View {
 
                 Divider()
 
-                FontFamilyPickerRow(
+                EquatableFontFamilyPickerRow(
                     selection: settings.customFontFamily,
                     families: installedFontFamilies
                 ) { newValue in
@@ -379,14 +339,14 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(
-                    "开启 iCloud Drive 同步",
+                    "开启 iCloud 同步",
                     isOn: Binding(
                         get: { settings.iCloudSyncEnabled },
                         set: { newValue in
                             settings.iCloudSyncEnabled = newValue
                             Task {
                                 let succeeded = await store.setICloudSyncEnabled(newValue)
-                                if newValue && !succeeded {
+                                if newValue && !succeeded && settings.iCloudSyncEnabled {
                                     settings.iCloudSyncEnabled = false
                                 }
                             }
@@ -411,7 +371,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         Button("立即同步") {
                             Task {
-                                await store.syncWithCloudNow()
+                                await store.syncOrReconnectICloud()
                             }
                         }
                         .buttonStyle(.glass)
@@ -474,7 +434,7 @@ struct SettingsView: View {
         case .disabled:
             return "当前仅保存在本地设备"
         case .syncing:
-            return "正在与 iCloud Drive 同步..."
+            return "正在与 iCloud 同步..."
         case .synced(let date):
             return "已同步（\(TodoSorter.formatSyncTime(date))）"
         case .unavailable(let reason), .error(let reason):
@@ -616,110 +576,6 @@ struct SettingsView: View {
     }
 
     private func sectionTitle(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(settings.accentColor)
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-        }
-        .padding(.horizontal, 4)
-    }
-}
-
-/// Isolated equatable font family picker so appearance toggles never rebuild the 400-item menu.
-private struct FontFamilyPickerRow: View, Equatable {
-    let selection: String
-    let families: [String]
-    let onSelect: @MainActor (String) -> Void
-
-    nonisolated static func == (lhs: FontFamilyPickerRow, rhs: FontFamilyPickerRow) -> Bool {
-        lhs.selection == rhs.selection && lhs.families.count == rhs.families.count
-    }
-
-    var body: some View {
-        HStack {
-            Text("自定义字体")
-                .font(.system(size: 13.5, weight: .medium))
-
-            Spacer()
-
-            Picker(
-                "",
-                selection: Binding(
-                    get: { selection },
-                    set: { onSelect($0) }
-                )
-            ) {
-                Text("跟随风格（推荐）").tag("")
-                Divider()
-                ForEach(families, id: \.self) { family in
-                    Text(family).tag(family)
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 210)
-        }
-    }
-}
-
-private struct SettingsOptionSurfaceModifier: ViewModifier {
-    let isSelected: Bool
-    let accentColor: Color
-    let cornerRadius: CGFloat?
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                if let cornerRadius {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(fillColor)
-                } else {
-                    Capsule(style: .continuous)
-                        .fill(fillColor)
-                }
-            }
-            .overlay {
-                if let cornerRadius {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: isSelected ? 1.0 : 0.6)
-                } else {
-                    Capsule(style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: isSelected ? 1.0 : 0.6)
-                }
-            }
-            .contentShape(Rectangle())
-    }
-
-    private var fillColor: Color {
-        if isSelected {
-            return accentColor.opacity(colorScheme == .dark ? 0.24 : 0.14)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045)
-    }
-
-    private var borderColor: Color {
-        if isSelected {
-            return accentColor.opacity(0.45)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07)
-    }
-}
-
-private extension View {
-    func settingsOptionSurface(
-        isSelected: Bool,
-        accentColor: Color,
-        cornerRadius: CGFloat? = nil
-    ) -> some View {
-        modifier(
-            SettingsOptionSurfaceModifier(
-                isSelected: isSelected,
-                accentColor: accentColor,
-                cornerRadius: cornerRadius
-            )
-        )
+        SettingsSectionTitle(title: title, symbol: symbol, accentColor: settings.accentColor)
     }
 }

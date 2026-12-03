@@ -52,7 +52,10 @@ struct DatePickerPopover: View {
                         Button {
                             guard !hasConfirmed else { return }
                             hasConfirmed = true
-                            onSelect(preset.date)
+                            let targetDate = preset.id == "1h"
+                                ? (TodoSorter.presetDates(now: Date()).first(where: { $0.id == "1h" })?.date ?? preset.date)
+                                : preset.date
+                            onSelect(targetDate)
                             dismiss()
                         } label: {
                             HStack(spacing: 6) {

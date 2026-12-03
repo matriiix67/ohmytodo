@@ -246,4 +246,84 @@ final class TodoStoreTests: XCTestCase {
         XCTAssertEqual(result, .scheduled)
         XCTAssertEqual(store.notificationAuthStatus, .authorized)
     }
+
+    func testGroupCRUDFilteringSectionsAndDeletePreservesTodos() {
+        let work = store.addGroup(name: "工作", color: .blue)!
+        let life = store.addGroup(name: "生活", color: .green)!
+        XCTAssertEqual(store.groups.map(\.id), [work.id, life.id])
+
+        store.updateGroup(id: work.id, name: "核心工作", color: .indigo)
+        XCTAssertEqual(store.group(for: work.id)?.name, "核心工作")
+        XCTAssertEqual(store.group(for: work.id)?.color, .indigo)
+
+        let workTodo = store.addTodo(title: "上线评审", reminderDate: nil, groupID: work.id)!
+        let lifeTodo = store.addTodo(title: "买水果", reminderDate: nil, groupID: life.id)!
+        let ungroupedTodo = store.addTodo(title: "随手记", reminderDate: nil, groupID: nil)!
+
+        store.activeGroupFilter = .group(work.id)
+        XCTAssertEqual(store.filteredActiveItems().map(\.id), [workTodo.id])
+
+        store.activeGroupFilter = .ungrouped
+        XCTAssertEqual(store.filteredActiveItems().map(\.id), [ungroupedTodo.id])
+
+        store.activeGroupFilter = .all
+        let sections = store.groupedActiveSections(from: store.filteredActiveItems())
+        XCTAssertEqual(sections.map(\.title), ["核心工作", "生活", "未分组"])
+        XCTAssertEqual(sections[0].items.map(\.id), [workTodo.id])
+        XCTAssertEqual(sections[1].items.map(\.id), [lifeTodo.id])
+        XCTAssertEqual(sections[2].items.map(\.id), [ungroupedTodo.id])
+
+        store.assignGroup(todoID: ungroupedTodo.id, groupID: life.id)
+        XCTAssertEqual(store.activeCount(for: .group(life.id)), 2)
+
+        store.activeGroupFilter = .group(work.id)
+        store.deleteGroup(id: work.id)
+        XCTAssertEqual(store.activeGroupFilter, .all)
+        XCTAssertNil(store.group(for: work.id))
+        XCTAssertEqual(store.items.count, 3)
+        XCTAssertNil(store.items.first { $0.id == workTodo.id }?.groupID)
+        XCTAssertEqual(store.activeCount(for: .ungrouped), 1)
+    }
+
+    func testAtomicUpdateTodoFilteredCompletedAndFilterResetOnAdd() {
+        let work = store.addGroup(name: "工作", color: .blue)!
+        let futureDate = Date().addingTimeInterval(3 * 86_400)
+        let todayDate = Date().addingTimeInterval(1200)
+
+        let item = store.addTodo(title: "原标题", reminderDate: todayDate)!
+        store.updateTodo(id: item.id, title: "新标题", reminderDate: futureDate, groupID: work.id)
+
+        let updated = store.items.first { $0.id == item.id }!
+        XCTAssertEqual(updated.title, "新标题")
+        XCTAssertEqual(updated.reminderDate, futureDate)
+        XCTAssertEqual(updated.groupID, work.id)
+
+        let undatedDone = store.addTodo(title: "无日期已完成", reminderDate: nil)!
+        store.markCompleted(id: undatedDone.id)
+        let futureDone = store.addTodo(title: "未来日期已完成", reminderDate: futureDate)!
+        store.markCompleted(id: futureDone.id)
+
+        store.activeFilter = .scheduled
+        XCTAssertEqual(store.filteredCompletedItems().map(\.id), [futureDone.id])
+
+        // Adding an undated todo while on .today resets blocking filter so the new item is visible
+        store.activeFilter = .today
+        let newUndated = store.addTodo(title: "随手记", reminderDate: nil)!
+        XCTAssertEqual(store.activeFilter, .all)
+        XCTAssertTrue(store.filteredActiveItems().contains(where: { $0.id == newUndated.id }))
+    }
+
+    func testRequestNotificationPermissionRefreshesBadgeAndSyncsSortedItems() async {
+        let todayLater = Date().addingTimeInterval(1800)
+        let item = store.addTodo(title: "带提醒", reminderDate: todayLater)!
+        notifications.syncedItemIDs.removeAll()
+        dockBadge.recordedCounts.removeAll()
+        notifications.statusToReturn = .authorized
+
+        await store.requestNotificationPermission()
+
+        XCTAssertEqual(store.notificationAuthStatus, .authorized)
+        XCTAssertEqual(notifications.syncedItemIDs.last, [item.id])
+        XCTAssertEqual(dockBadge.latestCount, 1)
+    }
 }

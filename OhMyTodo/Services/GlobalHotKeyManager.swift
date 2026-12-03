@@ -19,6 +19,10 @@ final class GlobalHotKeyManager {
         self.action = action
 
         guard hotKeyRef == nil else { return }
+        if let existingHandler = eventHandlerRef {
+            RemoveEventHandler(existingHandler)
+            self.eventHandlerRef = nil
+        }
 
         var eventType = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
@@ -57,6 +61,10 @@ final class GlobalHotKeyManager {
         )
         if registerStatus != noErr {
             Self.logger.error("Failed to register Option+Space hotkey (OSStatus: \(registerStatus))")
+            if let installedHandler = eventHandlerRef {
+                RemoveEventHandler(installedHandler)
+                self.eventHandlerRef = nil
+            }
         }
     }
 

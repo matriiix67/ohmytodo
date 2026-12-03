@@ -10,21 +10,40 @@ enum ICloudSyncState: Equatable, Sendable {
     case error(String)
 }
 
-/// Interface for syncing todo records with a cloud-backed file store.
+/// Interface for syncing todo records and groups with a cloud-backed file store.
 protocol CloudSyncServiceProtocol: AnyObject, Sendable {
     var isAvailable: Bool { get }
     var syncDirectoryURL: URL? { get }
     var syncFileURL: URL? { get }
+    var hasUnresolvedRemoteConflicts: Bool { get }
     func resolveAvailability() async -> Bool
+    func waitForInitialDiscovery(timeoutSeconds: TimeInterval) async
     func readRemoteRecords() async throws -> [TodoItem]?
     func writeRemoteRecords(_ records: [TodoItem]) async throws
+    func readRemoteSnapshot() async throws -> TodoDataSnapshot?
+    func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws
     @MainActor func startMonitoring(onRemoteChange: @escaping @MainActor () -> Void)
     @MainActor func stopMonitoring()
 }
 
 extension CloudSyncServiceProtocol {
+    var hasUnresolvedRemoteConflicts: Bool { false }
+
     func resolveAvailability() async -> Bool {
         isAvailable
+    }
+
+    func waitForInitialDiscovery(timeoutSeconds: TimeInterval) async {}
+
+    func readRemoteSnapshot() async throws -> TodoDataSnapshot? {
+        guard let records = try await readRemoteRecords() else {
+            return nil
+        }
+        return TodoDataSnapshot(version: 2, items: records, groups: [])
+    }
+
+    func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws {
+        try await writeRemoteRecords(snapshot.items)
     }
 }
 
@@ -46,6 +65,8 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
     private let stateLock = NSLock()
     private var cachedSyncDirectoryURL: URL?
     private var presenter: CloudFilePresenter?
+    private var unresolvedConflictsDetected: Bool = false
+    private var activeMetadataMonitor: CloudMetadataMonitor?
     @MainActor private var metadataMonitor: CloudMetadataMonitor?
 
     /// Production initializer backed by Apple's shared iCloud Ubiquity Container (works on both macOS and iOS).
@@ -84,6 +105,12 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
         }
     }
 
+    var hasUnresolvedRemoteConflicts: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return unresolvedConflictsDetected
+    }
+
     /// Resolves iCloud container availability off the main thread without blocking UI.
     func resolveAvailability() async -> Bool {
         switch mode {
@@ -99,12 +126,22 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
         }
     }
 
+    /// Waits briefly for the initial `NSMetadataQuery` gather so fresh installs discover existing cloud files.
+    func waitForInitialDiscovery(timeoutSeconds: TimeInterval) async {
+        guard case .ubiquityContainer = mode else { return }
+        let monitor = await MainActor.run { self.metadataMonitor }
+        await monitor?.waitForInitialGathering(timeoutSeconds: timeoutSeconds)
+    }
+
     static func placeholderURL(for fileURL: URL) -> URL {
         fileURL.deletingLastPathComponent()
             .appendingPathComponent(".\(fileURL.lastPathComponent).icloud")
     }
 
     deinit {
+        if let activeMonitor = takeActiveMetadataMonitor() {
+            activeMonitor.teardownNonisolated()
+        }
         if let activePresenter = takePresenter() {
             activePresenter.cancelPendingDebounce()
             NSFileCoordinator.removeFilePresenter(activePresenter)
@@ -112,6 +149,14 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
     }
 
     func readRemoteRecords() async throws -> [TodoItem]? {
+        try await readRemoteSnapshot()?.items
+    }
+
+    func writeRemoteRecords(_ records: [TodoItem]) async throws {
+        try await writeRemoteSnapshot(TodoDataSnapshot(version: 2, items: records, groups: []))
+    }
+
+    func readRemoteSnapshot() async throws -> TodoDataSnapshot? {
         return try await withCheckedThrowingContinuation { continuation in
             ioQueue.async {
                 do {
@@ -138,6 +183,8 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                     var coordinatorError: NSError?
                     var readError: Error?
                     var loadedData: Data?
+                    var conflictDataList: [Data] = []
+                    var hadUnresolvedConflicts = false
 
                     let coordinator = NSFileCoordinator(filePresenter: self.getPresenter())
                     coordinator.coordinate(readingItemAt: fileURL, options: [], error: &coordinatorError) { coordinatedURL in
@@ -145,6 +192,21 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                             loadedData = try Data(contentsOf: coordinatedURL)
                         } catch {
                             readError = error
+                        }
+
+                        if let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at: coordinatedURL),
+                           !conflicts.isEmpty {
+                            hadUnresolvedConflicts = true
+                            for version in conflicts {
+                                do {
+                                    let versionData = try Data(contentsOf: version.url)
+                                    conflictDataList.append(versionData)
+                                } catch {
+                                    Self.logger.warning(
+                                        "Failed reading conflict version \(version.url.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -155,14 +217,29 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                         throw readError
                     }
                     guard let data = loadedData else {
+                        self.setUnresolvedConflictsDetected(false)
                         continuation.resume(returning: nil)
                         return
                     }
 
-                    let decoder = JSONDecoder()
-                    decoder.dateDecodingStrategy = .iso8601
-                    let items = try decoder.decode([TodoItem].self, from: data)
-                    continuation.resume(returning: items)
+                    var snapshot = try JSONTodoPersistence.decodeSnapshot(from: data)
+                    if !conflictDataList.isEmpty {
+                        let mergeNow = Date()
+                        for conflictData in conflictDataList {
+                            do {
+                                let conflictSnapshot = try JSONTodoPersistence.decodeSnapshot(from: conflictData)
+                                snapshot = TodoSyncMerger.mergeSnapshot(
+                                    local: snapshot,
+                                    remote: conflictSnapshot,
+                                    now: mergeNow
+                                )
+                            } catch {
+                                Self.logger.warning("Failed decoding iCloud conflict snapshot: \(error.localizedDescription, privacy: .public)")
+                            }
+                        }
+                    }
+                    self.setUnresolvedConflictsDetected(hadUnresolvedConflicts)
+                    continuation.resume(returning: snapshot)
                 } catch {
                     Self.logger.error("Failed reading remote iCloud todos: \(error.localizedDescription, privacy: .public)")
                     continuation.resume(throwing: error)
@@ -171,11 +248,9 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
         }
     }
 
-    func writeRemoteRecords(_ records: [TodoItem]) async throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(records)
+    func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws {
+        let encoder = JSONTodoPersistence.makeEncoder()
+        let data = try encoder.encode(snapshot)
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             ioQueue.async {
@@ -200,6 +275,13 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                     coordinator.coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordinatorError) { coordinatedURL in
                         do {
                             try data.write(to: coordinatedURL, options: .atomic)
+                            if let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at: coordinatedURL),
+                               !conflicts.isEmpty {
+                                for version in conflicts {
+                                    version.isResolved = true
+                                }
+                                try? NSFileVersion.removeOtherVersionsOfItem(at: coordinatedURL)
+                            }
                         } catch {
                             writeError = error
                         }
@@ -211,6 +293,7 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                     if let writeError {
                         throw writeError
                     }
+                    self.setUnresolvedConflictsDetected(false)
                     continuation.resume()
                 } catch {
                     Self.logger.error("Failed writing remote iCloud todos: \(error.localizedDescription, privacy: .public)")
@@ -235,6 +318,7 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
 
         if case .ubiquityContainer = mode {
             let monitor = CloudMetadataMonitor(fileName: Self.fileName, onChange: onRemoteChange)
+            setActiveMetadataMonitor(monitor)
             monitor.start()
             metadataMonitor = monitor
         }
@@ -242,6 +326,7 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
 
     @MainActor
     func stopMonitoring() {
+        setActiveMetadataMonitor(nil)
         metadataMonitor?.stop()
         metadataMonitor = nil
 
@@ -316,6 +401,107 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
         presenter = nil
         return current
     }
+
+    private func setUnresolvedConflictsDetected(_ value: Bool) {
+        stateLock.lock()
+        unresolvedConflictsDetected = value
+        stateLock.unlock()
+    }
+
+    private func setActiveMetadataMonitor(_ monitor: CloudMetadataMonitor?) {
+        stateLock.lock()
+        activeMetadataMonitor = monitor
+        stateLock.unlock()
+    }
+
+    private func takeActiveMetadataMonitor() -> CloudMetadataMonitor? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let current = activeMetadataMonitor
+        activeMetadataMonitor = nil
+        return current
+    }
+}
+
+private final class UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+}
+
+private final class MetadataMonitorResources: @unchecked Sendable {
+    private let lock = NSLock()
+    private var query: NSMetadataQuery?
+    private var observers: [NSObjectProtocol] = []
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    func set(query: NSMetadataQuery, observers: [NSObjectProtocol]) {
+        lock.lock()
+        self.query = query
+        self.observers = observers
+        lock.unlock()
+    }
+
+    func currentQuery() -> NSMetadataQuery? {
+        lock.lock()
+        defer { lock.unlock() }
+        return query
+    }
+
+    func hasQuery() -> Bool {
+        currentQuery() != nil
+    }
+
+    func addWaiter(_ id: UUID, continuation: CheckedContinuation<Void, Never>) {
+        lock.lock()
+        waiters[id] = continuation
+        lock.unlock()
+    }
+
+    func removeWaiter(_ id: UUID) -> CheckedContinuation<Void, Never>? {
+        lock.lock()
+        defer { lock.unlock() }
+        return waiters.removeValue(forKey: id)
+    }
+
+    func resumeAllWaiters() {
+        lock.lock()
+        let pending = Array(waiters.values)
+        waiters.removeAll()
+        lock.unlock()
+        for continuation in pending {
+            continuation.resume()
+        }
+    }
+
+    func teardown(synchronousIfMainThread: Bool) {
+        lock.lock()
+        let activeQuery = query
+        let activeObservers = observers
+        let pendingWaiters = Array(waiters.values)
+        query = nil
+        observers.removeAll()
+        waiters.removeAll()
+        lock.unlock()
+
+        for continuation in pendingWaiters {
+            continuation.resume()
+        }
+        for observer in activeObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        guard let activeQuery else { return }
+        if synchronousIfMainThread && Thread.isMainThread {
+            activeQuery.stop()
+        } else {
+            let box = UncheckedSendableBox(activeQuery)
+            DispatchQueue.main.async {
+                box.value.stop()
+            }
+        }
+    }
 }
 
 /// Watches the ubiquitous Documents scope via NSMetadataQuery so remote changes on iOS/macOS
@@ -324,17 +510,28 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
 private final class CloudMetadataMonitor {
     private let fileName: String
     private let onChange: @MainActor () -> Void
-    private var query: NSMetadataQuery?
-    private var observers: [NSObjectProtocol] = []
+    private let resources = MetadataMonitorResources()
     private var debounceTask: Task<Void, Never>?
+    private var hasFinishedInitialGathering: Bool = false
+    private var lastDeliveredSignature: String?
 
     init(fileName: String, onChange: @escaping @MainActor () -> Void) {
         self.fileName = fileName
         self.onChange = onChange
     }
 
+    deinit {
+        resources.teardown(synchronousIfMainThread: true)
+    }
+
+    nonisolated func teardownNonisolated() {
+        resources.teardown(synchronousIfMainThread: false)
+    }
+
     func start() {
         stop()
+        hasFinishedInitialGathering = false
+        lastDeliveredSignature = nil
 
         let metadataQuery = NSMetadataQuery()
         metadataQuery.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
@@ -348,7 +545,7 @@ private final class CloudMetadataMonitor {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleQueryUpdate()
+                self?.handleQueryUpdate(isInitialGather: true)
             }
         }
         let updateObserver = center.addObserver(
@@ -357,40 +554,86 @@ private final class CloudMetadataMonitor {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleQueryUpdate()
+                self?.handleQueryUpdate(isInitialGather: false)
             }
         }
 
-        observers = [gatherObserver, updateObserver]
-        query = metadataQuery
+        resources.set(query: metadataQuery, observers: [gatherObserver, updateObserver])
         metadataQuery.start()
     }
 
     func stop() {
         debounceTask?.cancel()
         debounceTask = nil
-
-        for observer in observers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        observers.removeAll()
-
-        query?.stop()
-        query = nil
+        hasFinishedInitialGathering = false
+        lastDeliveredSignature = nil
+        resources.teardown(synchronousIfMainThread: true)
     }
 
-    private func handleQueryUpdate() {
-        guard let query else { return }
+    func waitForInitialGathering(timeoutSeconds: TimeInterval) async {
+        guard !hasFinishedInitialGathering, resources.hasQuery() else { return }
+
+        let waiterID = UUID()
+        let timeoutTask = Task { @MainActor [weak self] in
+            let ms = max(50, Int((timeoutSeconds * 1000.0).rounded()))
+            try? await Task.sleep(for: .milliseconds(ms))
+            guard !Task.isCancelled, let self else { return }
+            if let continuation = self.resources.removeWaiter(waiterID) {
+                continuation.resume()
+            }
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            if self.hasFinishedInitialGathering || !self.resources.hasQuery() {
+                continuation.resume()
+            } else {
+                self.resources.addWaiter(waiterID, continuation: continuation)
+            }
+        }
+        timeoutTask.cancel()
+    }
+
+    private func handleQueryUpdate(isInitialGather: Bool) {
+        guard let query = resources.currentQuery() else { return }
         query.disableUpdates()
         defer { query.enableUpdates() }
+
+        var allUploadTicksOnly = true
+        var signatureParts: [String] = []
 
         for case let item as NSMetadataItem in query.results {
             guard let url = item.value(forAttribute: NSMetadataItemURLKey) as? URL else { continue }
             let status = item.value(forAttribute: NSMetadataUbiquitousItemDownloadingStatusKey) as? String
+            let isUploading = (item.value(forAttribute: NSMetadataUbiquitousItemIsUploadingKey) as? Bool) ?? false
+            let hasConflicts = (item.value(forAttribute: NSMetadataUbiquitousItemHasUnresolvedConflictsKey) as? Bool) ?? false
+
             if status != NSMetadataUbiquitousItemDownloadingStatusCurrent {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: url)
             }
+
+            if !(isUploading && !hasConflicts && status == NSMetadataUbiquitousItemDownloadingStatusCurrent) {
+                allUploadTicksOnly = false
+            }
+
+            let modifiedMs: Int64 = (item.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date)
+                .map { Int64(($0.timeIntervalSince1970 * 1000.0).rounded()) } ?? 0
+            let fileSize = (item.value(forAttribute: NSMetadataItemFSSizeKey) as? NSNumber)?.int64Value ?? 0
+            signatureParts.append("\(url.path)|\(status ?? "")|\(modifiedMs)|\(fileSize)|\(hasConflicts)")
         }
+
+        if isInitialGather {
+            hasFinishedInitialGathering = true
+            resources.resumeAllWaiters()
+            if query.results.isEmpty {
+                return
+            }
+        } else if query.results.isEmpty || allUploadTicksOnly {
+            return
+        }
+
+        let signature = signatureParts.sorted().joined(separator: ";")
+        guard signature != lastDeliveredSignature else { return }
+        lastDeliveredSignature = signature
 
         debounceTask?.cancel()
         debounceTask = Task { @MainActor [weak self] in
@@ -402,9 +645,15 @@ private final class CloudMetadataMonitor {
 }
 
 private final class CloudFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
-    let presentedItemURL: URL?
+    var presentedItemURL: URL? {
+        urlLock.lock()
+        defer { urlLock.unlock() }
+        return _presentedItemURL
+    }
     let presentedItemOperationQueue: OperationQueue
 
+    private let urlLock = NSLock()
+    private var _presentedItemURL: URL
     private let onChange: @MainActor () -> Void
     private let debounceLock = NSLock()
     private var debounceTask: Task<Void, Never>?
@@ -413,7 +662,7 @@ private final class CloudFilePresenter: NSObject, NSFilePresenter, @unchecked Se
         presentedItemURL: URL,
         onChange: @escaping @MainActor () -> Void
     ) {
-        self.presentedItemURL = presentedItemURL
+        self._presentedItemURL = presentedItemURL
         let queue = OperationQueue()
         queue.name = "com.ohmytodo.icloud.presenter"
         queue.maxConcurrentOperationCount = 1
@@ -427,6 +676,13 @@ private final class CloudFilePresenter: NSObject, NSFilePresenter, @unchecked Se
     }
 
     func presentedItemDidMove(to newURL: URL) {
+        urlLock.lock()
+        _presentedItemURL = newURL
+        urlLock.unlock()
+        scheduleDebouncedChange()
+    }
+
+    func presentedItemDidGain(_ version: NSFileVersion) {
         scheduleDebouncedChange()
     }
 

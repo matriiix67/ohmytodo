@@ -20,6 +20,10 @@ xcuserdata/
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 
+# Local signing & device overrides
+Config/Local.xcconfig
+Config/Local.mk
+
 # Debug symbols, archives & logs
 *.dSYM/
 *.dSYM

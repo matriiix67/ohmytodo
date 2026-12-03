@@ -1,6 +1,10 @@
 import SwiftUI
 import UIKit
 
+private struct TodoSheetSelection: Identifiable {
+    let id: UUID
+}
+
 /// Primary iOS 26 Liquid Glass view with native NavigationStack chrome, floating glass insets, and bottom quick capture.
 struct IOSMainView: View {
     @Bindable var store: TodoStore
@@ -9,8 +13,12 @@ struct IOSMainView: View {
     @State private var isCompletedExpanded: Bool = false
     @State private var isConfirmingClearCompleted: Bool = false
     @State private var isShowingSettings: Bool = false
-    @State private var editingItem: TodoItem?
-    @State private var datePickingItem: TodoItem?
+    @State private var isShowingGroupManager: Bool = false
+    @State private var collapsedGroupSectionIDs: Set<String> = []
+    @State private var editingSelection: TodoSheetSelection?
+    @State private var datePickingSelection: TodoSheetSelection?
+    @State private var highlightedTodoID: UUID?
+    @State private var highlightResetTask: Task<Void, Never>?
     @FocusState private var isSearchFieldFocused: Bool
     @Namespace private var topGlassNamespace
 
@@ -19,11 +27,11 @@ struct IOSMainView: View {
     }
 
     private var hasTopFloatingChrome: Bool {
-        store.notificationAuthStatus == .denied || store.isSearchVisible || !store.items.isEmpty
+        store.notificationAuthStatus == .denied || store.isSearchVisible || !store.items.isEmpty || !store.groups.isEmpty
     }
 
     private var headerSubtitleText: String {
-        let dateText = TodoSorter.formatHeaderDate(store.now)
+        let dateText = store.headerDateText
         let todayTotal = store.todayCount + store.completedTodayCount
         if store.overdueCount > 0 {
             return "\(dateText) · \(store.overdueCount) 项逾期"
@@ -42,28 +50,15 @@ struct IOSMainView: View {
                 .scrollEdgeEffectStyle(.soft, for: .all)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            HapticFeedback.perform(.alignment)
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                                store.activeFilter = store.activeFilter == .today ? .all : .today
-                            }
-                        } label: {
-                            todayProgressRing
-                        }
-                        .accessibilityLabel("今日进度")
+                        IOSProgressRingButton(
+                            store: store,
+                            accentColor: settings.accentColor
+                        )
                     }
 
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if settings.iCloudSyncEnabled {
-                            Button {
-                                HapticFeedback.perform(.alignment)
-                                Task {
-                                    await store.syncWithCloudNow()
-                                }
-                            } label: {
-                                syncStatusIcon
-                            }
-                            .accessibilityLabel("同步 iCloud")
+                            IOSSyncStatusButton(store: store)
                         }
 
                         let isSearchActive = store.isSearchVisible || !trimmedSearchQuery.isEmpty
@@ -104,22 +99,28 @@ struct IOSMainView: View {
                 }
                 .background {
                     AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
+                        .equatable()
                 }
-                .animation(.spring(response: 0.28, dampingFraction: 0.85), value: store.isSearchVisible)
         }
         .sheet(isPresented: $isShowingSettings) {
             IOSSettingsView(settings: settings, store: store)
         }
-        .sheet(item: $editingItem) { item in
-            IOSTodoEditSheet(item: item, store: store, settings: settings)
+        .sheet(isPresented: $isShowingGroupManager) {
+            IOSGroupManagerSheet(store: store, settings: settings)
         }
-        .sheet(item: $datePickingItem) { item in
+        .sheet(item: $editingSelection) { selection in
+            if let liveItem = store.items.first(where: { $0.id == selection.id }) {
+                IOSTodoEditSheet(item: liveItem, store: store, settings: settings)
+            }
+        }
+        .sheet(item: $datePickingSelection) { selection in
+            let currentDate = store.items.first(where: { $0.id == selection.id })?.reminderDate
             IOSDatePickerSheet(
-                currentDate: item.reminderDate,
+                currentDate: currentDate,
                 now: store.now,
                 settings: settings
             ) { newDate in
-                store.updateReminder(id: item.id, date: newDate)
+                store.updateReminder(id: selection.id, date: newDate)
             }
         }
         .alert("确认清理已完成待办？", isPresented: $isConfirmingClearCompleted) {
@@ -143,15 +144,9 @@ struct IOSMainView: View {
                 isSearchFieldFocused = true
             }
         }
-        .task {
-            await store.refreshNotificationAuthStatus()
-            if settings.iCloudSyncEnabled && !store.isICloudSyncEnabled {
-                _ = await store.setICloudSyncEnabled(true)
-            }
-        }
     }
 
-    // MARK: - Top Floating Chrome & Toolbar Helpers
+    // MARK: - Top Floating Chrome
 
     private var topFloatingChrome: some View {
         GlassEffectContainer(spacing: 0) {
@@ -164,57 +159,14 @@ struct IOSMainView: View {
                     searchBar
                 }
 
-                if !store.items.isEmpty {
+                if !store.items.isEmpty || !store.groups.isEmpty {
                     filterStrip
                 }
+
+                if !store.groups.isEmpty {
+                    groupFilterStrip
+                }
             }
-        }
-    }
-
-    private var todayProgressRing: some View {
-        let todayTotal = store.todayCount + store.completedTodayCount
-        let progress: Double = todayTotal > 0 ? Double(store.completedTodayCount) / Double(todayTotal) : 0
-
-        return ZStack {
-            Circle()
-                .stroke(Color.primary.opacity(0.14), lineWidth: 2.5)
-
-            if todayTotal > 0 {
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(
-                        settings.accentColor,
-                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .animation(.spring(response: 0.42, dampingFraction: 0.82), value: progress)
-            }
-
-            Image(systemName: "checkmark")
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(settings.accentColor)
-        }
-        .frame(width: 26, height: 26)
-    }
-
-    @ViewBuilder
-    private var syncStatusIcon: some View {
-        switch store.syncState {
-        case .syncing:
-            ProgressView()
-                .controlSize(.small)
-        case .synced:
-            Image(systemName: "checkmark.icloud")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.secondary)
-        case .unavailable, .error:
-            Image(systemName: "exclamationmark.icloud")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.orange)
-        case .disabled:
-            Image(systemName: "icloud")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -240,6 +192,7 @@ struct IOSMainView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
             }
 
             Button("取消") {
@@ -261,56 +214,195 @@ struct IOSMainView: View {
     }
 
     private var filterStrip: some View {
-        HStack(spacing: 8) {
-            ForEach(TodoFilter.allCases) { filter in
-                let isSelected = store.activeFilter == filter
-                let count: Int = switch filter {
-                case .all: store.activeCount
-                case .today: store.todayCount
-                case .scheduled: store.datedActiveCount
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(TodoFilter.allCases) { filter in
+                    let isSelected = store.activeFilter == filter
+                    let count: Int = switch filter {
+                    case .all: store.activeCount
+                    case .today: store.todayCount
+                    case .scheduled: store.datedActiveCount
+                    }
+
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                            store.activeFilter = filter
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: filter.symbolName)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+
+                            Text(filter.label)
+                                .font(settings.font(size: 13, weight: isSelected ? .semibold : .medium, minSize: 12, maxSize: 16))
+                                .foregroundStyle(isSelected ? settings.accentColor : .primary)
+
+                            if count > 0 {
+                                Text("\(count)")
+                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+                            }
+
+                            if filter == .today && store.overdueCount > 0 {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 5.5, height: 5.5)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6.5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isSelected
+                            ? .regular.tint(settings.accentColor.opacity(0.28)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+                }
+
+                if !store.groups.isEmpty {
+                    let isByGroup = store.groupingMode == .byGroup
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                            store.groupingMode = isByGroup ? .byTime : .byGroup
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: store.groupingMode.symbolName)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(isByGroup ? settings.accentColor : .secondary)
+                            Text(store.groupingMode.label)
+                                .font(settings.font(size: 12.5, weight: isByGroup ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                                .foregroundStyle(isByGroup ? settings.accentColor : .primary)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6.5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isByGroup
+                            ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
                 }
 
                 Button {
                     HapticFeedback.perform(.alignment)
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                        store.activeFilter = filter
+                    isShowingGroupManager = true
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6.5)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityLabel("管理分组")
+            }
+            .padding(.vertical, 1)
+        }
+    }
+
+    private var groupFilterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                let isAllSelected = store.activeGroupFilter == .all
+                Button {
+                    HapticFeedback.perform(.alignment)
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                        store.activeGroupFilter = .all
                     }
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: filter.symbolName)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-
-                        Text(filter.label)
-                            .font(settings.font(size: 13, weight: isSelected ? .semibold : .medium, minSize: 12, maxSize: 16))
-                            .foregroundStyle(isSelected ? settings.accentColor : .primary)
-
-                        if count > 0 {
-                            Text("\(count)")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-                        }
-
-                        if filter == .today && store.overdueCount > 0 {
-                            Circle()
-                                .fill(Color.red)
-                                .frame(width: 5.5, height: 5.5)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6.5)
+                    Text("全部分组")
+                        .font(settings.font(size: 12.5, weight: isAllSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                        .foregroundStyle(isAllSelected ? settings.accentColor : .secondary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
                 }
                 .buttonStyle(.plain)
                 .glassEffect(
-                    isSelected
-                        ? .regular.tint(settings.accentColor.opacity(0.28)).interactive()
+                    isAllSelected
+                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
                         : .regular.interactive(),
                     in: .capsule
                 )
-                .glassEffectID("filter-\(filter.rawValue)", in: topGlassNamespace)
-            }
 
-            Spacer()
+                ForEach(store.groups) { group in
+                    let isSelected = store.activeGroupFilter == .group(group.id)
+                    let count = store.activeCount(for: .group(group.id))
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                            store.activeGroupFilter = isSelected ? .all : .group(group.id)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(group.color.color)
+                                .frame(width: 7, height: 7)
+
+                            Text(group.name)
+                                .font(settings.font(size: 12.5, weight: isSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                                .foregroundStyle(isSelected ? group.color.color : .primary)
+                                .lineLimit(1)
+
+                            if count > 0 {
+                                Text("\(count)")
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(isSelected ? group.color.color : .secondary)
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isSelected
+                            ? .regular.tint(group.color.color.opacity(0.26)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+                }
+
+                let ungroupedCount = store.activeCount(for: .ungrouped)
+                if ungroupedCount > 0 || store.activeGroupFilter == .ungrouped {
+                    let isSelected = store.activeGroupFilter == .ungrouped
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                            store.activeGroupFilter = isSelected ? .all : .ungrouped
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("未分组")
+                                .font(settings.font(size: 12.5, weight: isSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                                .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+
+                            if ungroupedCount > 0 {
+                                Text("\(ungroupedCount)")
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isSelected
+                            ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+                }
+            }
+            .padding(.vertical, 1)
         }
     }
 
@@ -353,10 +445,24 @@ struct IOSMainView: View {
 
     // MARK: - Main Native List
 
+    private var rowTypography: IOSTodoRowTypography {
+        let iconSize = min(max(24 * settings.fontScale, 20), 30)
+        return IOSTodoRowTypography(
+            titleFont: settings.font(size: 16, weight: .medium),
+            pillFont: settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15),
+            completedFont: settings.font(size: 12, weight: .regular, minSize: 11, maxSize: 14.5),
+            metaFont: settings.font(size: 11.5, weight: .regular, minSize: 10.5, maxSize: 14),
+            groupBadgeFont: settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14.5),
+            checkboxIconSize: iconSize,
+            checkboxFrameSize: max(44, iconSize + 16)
+        )
+    }
+
     private var mainListArea: some View {
-        let filteredActive = store.filteredActiveItems()
-        let filteredCompleted = store.filteredCompletedItems()
+        let filteredActive = store.displayedActiveItems
+        let filteredCompleted = store.displayedCompletedItems
         let isUnfilteredAll = store.activeFilter == .all && trimmedSearchQuery.isEmpty
+        let typography = rowTypography
 
         return ScrollViewReader { scrollProxy in
             List {
@@ -381,18 +487,20 @@ struct IOSMainView: View {
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 20, trailing: 24))
                 } else {
-                    if isUnfilteredAll {
+                    if store.groupingMode == .byGroup && store.activeGroupFilter == .all && !filteredActive.isEmpty {
+                        groupedSections(typography: typography)
+                    } else if isUnfilteredAll {
                         if filteredActive.isEmpty && store.completedCount > 0 {
                             allDoneBanner
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                         } else {
-                            tieredSections
+                            tieredSections(typography: typography)
                         }
                     } else if !filteredActive.isEmpty {
                         ForEach(filteredActive) { item in
-                            todoListRow(item)
+                            todoListRow(item, typography: typography)
                         }
                     } else if filteredCompleted.isEmpty || trimmedSearchQuery.isEmpty {
                         filteredEmptyView
@@ -409,7 +517,7 @@ struct IOSMainView: View {
 
                         if isCompletedExpanded {
                             ForEach(filteredCompleted) { item in
-                                todoListRow(item)
+                                todoListRow(item, typography: typography)
                             }
                         }
                     }
@@ -421,11 +529,17 @@ struct IOSMainView: View {
             .refreshable {
                 store.refreshNow()
                 if settings.iCloudSyncEnabled {
-                    if !store.isICloudSyncEnabled {
-                        _ = await store.setICloudSyncEnabled(true)
-                    } else {
-                        await store.syncWithCloudNow()
-                    }
+                    await store.syncOrReconnectICloud()
+                }
+            }
+            .onAppear {
+                if let pendingSelection = store.selectedTodoID {
+                    revealAndHighlightTodo(id: pendingSelection, proxy: scrollProxy)
+                }
+            }
+            .onChange(of: store.selectedTodoID) { _, newID in
+                if let newID {
+                    revealAndHighlightTodo(id: newID, proxy: scrollProxy)
                 }
             }
             .onChange(of: store.isSearchVisible) { _, visible in
@@ -438,22 +552,71 @@ struct IOSMainView: View {
         }
     }
 
-    @ViewBuilder
-    private var tieredSections: some View {
-        let tiers: [(id: String, title: String, dotColor: Color, items: [TodoItem])] = [
-            ("overdue", "已逾期", .red, store.overdueItems),
-            ("today", "今天", .orange, store.todayItems),
-            ("upcoming", "即将到来", settings.accentColor, store.upcomingItems),
-            ("undated", "待安排", .secondary, store.undatedItems)
-        ]
-        let nonEmptyTiers = tiers.filter { !$0.items.isEmpty }
-        let showHeaders = nonEmptyTiers.count > 1
+    private func revealAndHighlightTodo(id: UUID, proxy: ScrollViewProxy) {
+        guard let target = store.items.first(where: { $0.id == id }) else {
+            store.selectedTodoID = nil
+            return
+        }
 
-        ForEach(nonEmptyTiers, id: \.id) { tier in
+        let isCurrentlyDisplayed = store.displayedActiveItems.contains(where: { $0.id == id })
+            || store.displayedCompletedItems.contains(where: { $0.id == id })
+        if !isCurrentlyDisplayed {
+            store.searchQuery = ""
+            store.isSearchVisible = false
+            store.activeFilter = .all
+            store.activeGroupFilter = .all
+        }
+
+        if target.isCompleted {
+            isCompletedExpanded = true
+        }
+
+        if store.groupingMode == .byGroup && store.activeGroupFilter == .all {
+            let sectionID: String = if let validGroup = store.group(for: target.groupID) {
+                "group-\(validGroup.id.uuidString)"
+            } else {
+                "group-ungrouped"
+            }
+            collapsedGroupSectionIDs.remove(sectionID)
+        }
+
+        store.selectedTodoID = nil
+        highlightedTodoID = id
+        highlightResetTask?.cancel()
+        highlightResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                highlightedTodoID = nil
+            }
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                proxy.scrollTo(id, anchor: .center)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tieredSections(typography: IOSTodoRowTypography) -> some View {
+        let tiers = store.displayedTimeTiers
+        let showHeaders = tiers.count > 1
+
+        ForEach(tiers) { tier in
+            let dotColor: Color = switch tier.id {
+            case "overdue": .red
+            case "today": .orange
+            case "upcoming": settings.accentColor
+            default: .secondary
+            }
+
             if showHeaders {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(tier.dotColor.opacity(tier.id == "undated" ? 0.65 : 0.90))
+                        .fill(dotColor.opacity(tier.id == "undated" ? 0.65 : 0.90))
                         .frame(width: 6.5, height: 6.5)
 
                     Text("\(tier.title) · \(tier.items.count)")
@@ -467,24 +630,122 @@ struct IOSMainView: View {
             }
 
             ForEach(tier.items) { item in
-                todoListRow(item)
+                todoListRow(item, typography: typography)
             }
         }
     }
 
-    private func todoListRow(_ item: TodoItem) -> some View {
-        IOSTodoRowView(
+    @ViewBuilder
+    private func groupedSections(typography: IOSTodoRowTypography) -> some View {
+        let sections = store.displayedGroupSections
+
+        ForEach(sections) { section in
+            let isCollapsed = collapsedGroupSectionIDs.contains(section.id)
+
+            Button {
+                HapticFeedback.perform(.alignment)
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    if isCollapsed {
+                        collapsedGroupSectionIDs.remove(section.id)
+                    } else {
+                        collapsedGroupSectionIDs.insert(section.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.secondary)
+
+                    Circle()
+                        .fill((section.color?.color ?? .secondary).opacity(section.color == nil ? 0.65 : 0.92))
+                        .frame(width: 7, height: 7)
+
+                    Text("\(section.title) · \(section.items.count)")
+                        .font(settings.font(size: 13, weight: .semibold, minSize: 12, maxSize: 15.5))
+                        .foregroundStyle(section.color?.color ?? .secondary)
+                        .monospacedDigit()
+
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
+
+            if !isCollapsed {
+                ForEach(section.items) { item in
+                    todoListRow(item, typography: typography)
+                }
+            }
+        }
+    }
+
+    private func todoListRow(_ item: TodoItem, typography: IOSTodoRowTypography) -> some View {
+        let currentNow = store.now
+        let visualState = TodoSorter.visualState(for: item, now: currentNow, todayEnd: store.cachedTodayEnd)
+        let isUrgentSoon: Bool = {
+            guard !item.isCompleted, let reminderDate = item.reminderDate else { return false }
+            let diff = reminderDate.timeIntervalSince(currentNow)
+            return diff > 0 && diff <= 3600
+        }()
+        let activeGroup = (store.activeGroupFilter == .all && store.groupingMode != .byGroup)
+            ? store.group(for: item.groupID)
+            : nil
+
+        let reminderText: String? = (!item.isCompleted && item.reminderDate != nil)
+            ? TodoSorter.formatRelativeReminder(item.reminderDate!, now: currentNow)
+            : nil
+        let completedText: String? = (item.isCompleted && item.completedAt != nil)
+            ? TodoSorter.formatCompletedAt(item.completedAt!, now: currentNow)
+            : nil
+        let originalReminderText: String? = (item.isCompleted && item.reminderDate != nil)
+            ? "· 原提醒 \(TodoSorter.formatReminderDate(item.reminderDate!, now: currentNow))"
+            : nil
+
+        return IOSTodoRowView(
             item: item,
-            isSelected: store.selectedTodoID == item.id,
-            store: store,
-            settings: settings,
+            group: activeGroup,
+            visualState: visualState,
+            isHighlighted: highlightedTodoID == item.id,
+            isUrgentSoon: isUrgentSoon,
+            reminderText: reminderText,
+            completedText: completedText,
+            originalReminderText: originalReminderText,
+            accentColor: settings.accentColor,
+            typography: typography,
+            availableGroups: store.groups,
+            onToggle: {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                    store.toggleCompletion(id: item.id)
+                }
+            },
             onEdit: {
-                editingItem = item
+                editingSelection = TodoSheetSelection(id: item.id)
             },
             onPickDate: {
-                datePickingItem = item
+                datePickingSelection = TodoSheetSelection(id: item.id)
+            },
+            onSnooze: {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                    store.snooze(id: item.id, minutes: 10)
+                }
+            },
+            onClearReminder: {
+                store.updateReminder(id: item.id, date: nil)
+            },
+            onAssignGroup: { groupID in
+                store.assignGroup(todoID: item.id, groupID: groupID)
+            },
+            onDelete: {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    store.deleteTodo(id: item.id)
+                }
             }
         )
+        .equatable()
+        .id(item.id)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -579,6 +840,18 @@ struct IOSMainView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
+
+            if store.groups.isEmpty {
+                Button {
+                    HapticFeedback.perform(.alignment)
+                    isShowingGroupManager = true
+                } label: {
+                    Label("创建待办分组", systemImage: "folder.badge.plus")
+                        .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -601,6 +874,7 @@ struct IOSMainView: View {
                         store.isSearchVisible = false
                     } else {
                         store.activeFilter = .all
+                        store.activeGroupFilter = .all
                     }
                 }
             }
@@ -641,6 +915,91 @@ struct IOSMainView: View {
 
     private var bottomOverlay: some View {
         VStack(spacing: 10) {
+            IOSUndoToastView(store: store, settings: settings)
+            IOSQuickAddBar(store: store, settings: settings)
+        }
+    }
+}
+
+private struct IOSProgressRingButton: View {
+    let store: TodoStore
+    let accentColor: Color
+
+    var body: some View {
+        let todayTotal = store.todayCount + store.completedTodayCount
+        let progress: Double = todayTotal > 0 ? Double(store.completedTodayCount) / Double(todayTotal) : 0
+
+        Button {
+            guard !store.items.isEmpty else { return }
+            HapticFeedback.perform(.alignment)
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                store.activeFilter = store.activeFilter == .today ? .all : .today
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .stroke(Color.primary.opacity(0.14), lineWidth: 2.5)
+
+                if todayTotal > 0 {
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(
+                            accentColor,
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: progress)
+                }
+
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(accentColor)
+            }
+            .frame(width: 26, height: 26)
+        }
+        .disabled(store.items.isEmpty)
+        .accessibilityLabel("今日进度")
+    }
+}
+
+private struct IOSSyncStatusButton: View {
+    let store: TodoStore
+
+    var body: some View {
+        Button {
+            HapticFeedback.perform(.alignment)
+            Task {
+                await store.syncOrReconnectICloud()
+            }
+        } label: {
+            switch store.syncState {
+            case .syncing:
+                ProgressView()
+                    .controlSize(.small)
+            case .synced:
+                Image(systemName: "checkmark.icloud")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+            case .unavailable, .error:
+                Image(systemName: "exclamationmark.icloud")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.orange)
+            case .disabled:
+                Image(systemName: "icloud")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel("同步 iCloud")
+    }
+}
+
+private struct IOSUndoToastView: View {
+    let store: TodoStore
+    let settings: AppSettings
+
+    var body: some View {
+        VStack(spacing: 0) {
             if let undoMessage = store.undoBannerMessage {
                 GlassEffectContainer(spacing: 10) {
                     VStack(spacing: 0) {
@@ -684,6 +1043,7 @@ struct IOSMainView: View {
                                     .padding(4)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("关闭撤销提示")
                         }
                         .padding(.leading, 14)
                         .padding(.trailing, 10)
@@ -699,8 +1059,6 @@ struct IOSMainView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-
-            IOSQuickAddBar(store: store, settings: settings)
         }
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: store.undoBannerMessage != nil)
     }

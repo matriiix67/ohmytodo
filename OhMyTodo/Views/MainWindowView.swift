@@ -12,6 +12,8 @@ struct MainWindowView: View {
     @State private var isCompletedExpanded: Bool = false
     @State private var isConfirmingClearCompleted: Bool = false
     @State private var isHoveringClearFooterButton: Bool = false
+    @State private var isShowingGroupManager: Bool = false
+    @State private var collapsedGroupSectionIDs: Set<String> = []
     @FocusState private var isSearchFieldFocused: Bool
 
     private var trimmedSearchQuery: String {
@@ -45,8 +47,15 @@ struct MainWindowView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, store.items.isEmpty ? 14 : 10)
 
-                if !store.items.isEmpty {
+                if !store.items.isEmpty || !store.groups.isEmpty {
                     filterStrip
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, store.groups.isEmpty ? 10 : 8)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                if !store.groups.isEmpty {
+                    groupFilterStrip
                         .padding(.horizontal, 20)
                         .padding(.bottom, 10)
                         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -59,6 +68,9 @@ struct MainWindowView: View {
         .frame(minWidth: 420, minHeight: 520)
         .containerBackground(.ultraThinMaterial, for: .window)
         .background(WindowLevelConfigurator(alwaysOnTop: settings.alwaysOnTop))
+        .sheet(isPresented: $isShowingGroupManager) {
+            GroupManagerSheet(store: store, settings: settings)
+        }
         .onAppear {
             appDelegate.store = store
             appDelegate.openMainWindowAction = {
@@ -69,9 +81,6 @@ struct MainWindowView: View {
             }
             Task {
                 await store.refreshNotificationAuthStatus()
-                if settings.iCloudSyncEnabled && !store.isICloudSyncEnabled {
-                    _ = await store.setICloudSyncEnabled(true)
-                }
             }
         }
         .alert("确认清理已完成待办？", isPresented: $isConfirmingClearCompleted) {
@@ -364,7 +373,162 @@ struct MainWindowView: View {
                     )
                 }
 
-                Spacer()
+                Spacer(minLength: 6)
+
+                if !store.groups.isEmpty {
+                    let isByGroup = store.groupingMode == .byGroup
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                            store.groupingMode = isByGroup ? .byTime : .byGroup
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: store.groupingMode.symbolName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(isByGroup ? settings.accentColor : .secondary)
+                            Text(store.groupingMode.label)
+                                .font(settings.font(size: 12, weight: isByGroup ? .semibold : .medium, minSize: 11, maxSize: 14.5))
+                                .foregroundStyle(isByGroup ? settings.accentColor : .primary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5.5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isByGroup
+                            ? .regular.tint(settings.accentColor.opacity(0.20)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+                    .help("切换按时间或按分组展示")
+                }
+
+                Button {
+                    HapticFeedback.perform(.alignment)
+                    isShowingGroupManager = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text("分组")
+                            .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5.5)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .help("新建或管理待办分组")
+            }
+        }
+    }
+
+    private var groupFilterStrip: some View {
+        GlassEffectContainer(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    let isAllSelected = store.activeGroupFilter == .all
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                            store.activeGroupFilter = .all
+                        }
+                    } label: {
+                        Text("全部分组")
+                            .font(settings.font(size: 12, weight: isAllSelected ? .semibold : .medium, minSize: 11, maxSize: 14.5))
+                            .foregroundStyle(isAllSelected ? settings.accentColor : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        isAllSelected
+                            ? .regular.tint(settings.accentColor.opacity(0.20)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+
+                    ForEach(store.groups) { group in
+                        let isSelected = store.activeGroupFilter == .group(group.id)
+                        let count = store.activeCount(for: .group(group.id))
+                        Button {
+                            HapticFeedback.perform(.alignment)
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                store.activeGroupFilter = isSelected ? .all : .group(group.id)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(group.color.color)
+                                    .frame(width: 7, height: 7)
+
+                                Text(group.name)
+                                    .font(settings.font(size: 12, weight: isSelected ? .semibold : .medium, minSize: 11, maxSize: 14.5))
+                                    .foregroundStyle(isSelected ? group.color.color : .primary)
+                                    .lineLimit(1)
+
+                                if count > 0 {
+                                    Text("\(count)")
+                                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(isSelected ? group.color.color : .secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(
+                            isSelected
+                                ? .regular.tint(group.color.color.opacity(0.24)).interactive()
+                                : .regular.interactive(),
+                            in: .capsule
+                        )
+                        .contextMenu {
+                            Button("管理分组...") {
+                                isShowingGroupManager = true
+                            }
+                            Divider()
+                            Button("删除分组", role: .destructive) {
+                                store.deleteGroup(id: group.id)
+                            }
+                        }
+                    }
+
+                    let ungroupedCount = store.activeCount(for: .ungrouped)
+                    if ungroupedCount > 0 || store.activeGroupFilter == .ungrouped {
+                        let isSelected = store.activeGroupFilter == .ungrouped
+                        Button {
+                            HapticFeedback.perform(.alignment)
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                store.activeGroupFilter = isSelected ? .all : .ungrouped
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("未分组")
+                                    .font(settings.font(size: 12, weight: isSelected ? .semibold : .medium, minSize: 11, maxSize: 14.5))
+                                    .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+
+                                if ungroupedCount > 0 {
+                                    Text("\(ungroupedCount)")
+                                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(isSelected ? settings.accentColor : .secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(
+                            isSelected
+                                ? .regular.tint(settings.accentColor.opacity(0.20)).interactive()
+                                : .regular.interactive(),
+                            in: .capsule
+                        )
+                    }
+                }
+                .padding(.vertical, 1)
             }
         }
     }
@@ -422,11 +586,13 @@ struct MainWindowView: View {
                             .padding(.bottom, 28)
                     } else {
                         VStack(alignment: .leading, spacing: 14) {
-                            if isUnfilteredAll {
+                            if store.groupingMode == .byGroup && store.activeGroupFilter == .all && !filteredActive.isEmpty {
+                                groupedSections(for: filteredActive)
+                            } else if isUnfilteredAll {
                                 if filteredActive.isEmpty && store.completedCount > 0 {
                                     allDoneBanner
                                 } else {
-                                    unfilteredTieredSections
+                                    tieredSections(for: filteredActive)
                                 }
                             } else if !filteredActive.isEmpty {
                                 LazyVStack(spacing: 10) {
@@ -481,23 +647,24 @@ struct MainWindowView: View {
     }
 
     @ViewBuilder
-    private var unfilteredTieredSections: some View {
-        let tiers: [(id: String, title: String, dotColor: Color, items: [TodoItem])] = [
-            ("overdue", "已逾期", .red, store.overdueItems),
-            ("today", "今天", .orange, store.todayItems),
-            ("upcoming", "即将到来", settings.accentColor, store.upcomingItems),
-            ("undated", "待安排", .secondary, store.undatedItems)
-        ]
-        let nonEmptyTiers = tiers.filter { !$0.items.isEmpty }
-        let showHeaders = nonEmptyTiers.count > 1
+    private func tieredSections(for sourceItems: [TodoItem]) -> some View {
+        let tiers = store.timeTierSections(from: sourceItems)
+        let showHeaders = tiers.count > 1
 
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(nonEmptyTiers, id: \.id) { tier in
+            ForEach(tiers) { tier in
+                let dotColor: Color = switch tier.id {
+                case "overdue": .red
+                case "today": .orange
+                case "upcoming": settings.accentColor
+                default: .secondary
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     if showHeaders {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(tier.dotColor.opacity(tier.id == "undated" ? 0.65 : 0.90))
+                                .fill(dotColor.opacity(tier.id == "undated" ? 0.65 : 0.90))
                                 .frame(width: 6, height: 6)
 
                             Text("\(tier.title) · \(tier.items.count)")
@@ -512,6 +679,59 @@ struct MainWindowView: View {
                     LazyVStack(spacing: 10) {
                         ForEach(tier.items) { item in
                             rowView(for: item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func groupedSections(for sourceItems: [TodoItem]) -> some View {
+        let sections = store.groupedActiveSections(from: sourceItems)
+
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(sections) { section in
+                let isCollapsed = collapsedGroupSectionIDs.contains(section.id)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            if isCollapsed {
+                                collapsedGroupSectionIDs.remove(section.id)
+                            } else {
+                                collapsedGroupSectionIDs.insert(section.id)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(.secondary)
+
+                            Circle()
+                                .fill((section.color?.color ?? .secondary).opacity(section.color == nil ? 0.65 : 0.92))
+                                .frame(width: 7, height: 7)
+
+                            Text("\(section.title) · \(section.items.count)")
+                                .font(settings.font(size: 12.5, weight: .semibold, minSize: 11.5, maxSize: 15))
+                                .foregroundStyle(section.color?.color ?? .secondary)
+                                .monospacedDigit()
+
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.top, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if !isCollapsed {
+                        LazyVStack(spacing: 10) {
+                            ForEach(section.items) { item in
+                                rowView(for: item)
+                            }
                         }
                     }
                 }
@@ -559,6 +779,16 @@ struct MainWindowView: View {
                 HStack(spacing: 10) {
                     shortcutHintPill(symbol: "return", text: "回车创建")
                     shortcutHintPill(symbol: "option", text: "⌥Space 全局呼出")
+
+                    if store.groups.isEmpty {
+                        Button {
+                            HapticFeedback.perform(.alignment)
+                            isShowingGroupManager = true
+                        } label: {
+                            shortcutHintPill(symbol: "folder.badge.plus", text: "创建分组")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
             .padding(.top, 4)
@@ -584,6 +814,7 @@ struct MainWindowView: View {
                         store.isSearchVisible = false
                     } else {
                         store.activeFilter = .all
+                        store.activeGroupFilter = .all
                     }
                 }
             }
@@ -743,7 +974,7 @@ struct MainWindowView: View {
                     if settings.iCloudSyncEnabled {
                         Button {
                             Task {
-                                await store.syncWithCloudNow()
+                                await store.syncOrReconnectICloud()
                             }
                         } label: {
                             footerSyncIcon

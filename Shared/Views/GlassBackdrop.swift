@@ -13,6 +13,12 @@ enum HapticFeedback {
         case levelChange
     }
 
+    #if os(iOS)
+    @MainActor private static let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+    @MainActor private static let lightImpact = UIImpactFeedbackGenerator(style: .light)
+    @MainActor private static let selectionGenerator = UISelectionFeedbackGenerator()
+    #endif
+
     @MainActor
     static func perform(_ style: Style = .generic) {
         guard !RuntimeEnvironment.isRunningTests else { return }
@@ -26,63 +32,50 @@ enum HapticFeedback {
         #elseif os(iOS)
         switch style {
         case .generic:
-            let generator = UIImpactFeedbackGenerator(style: .medium)
-            generator.impactOccurred()
+            mediumImpact.impactOccurred()
         case .alignment:
-            let generator = UISelectionFeedbackGenerator()
-            generator.selectionChanged()
+            selectionGenerator.selectionChanged()
         case .levelChange:
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.impactOccurred()
+            lightImpact.impactOccurred()
         }
         #endif
     }
 }
 
 /// Ambient translucent backdrop giving macOS 26 and iOS 26 Liquid Glass controls rich depth in both Light and Dark modes.
-struct AmbientGlassBackdrop: View {
+struct AmbientGlassBackdrop: View, Equatable {
     var accentTheme: AccentTheme = .blue
     var style: GlassBackdropStyle = .vivid
     var showBaseCanvas: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
 
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.accentTheme == rhs.accentTheme
+            && lhs.style == rhs.style
+            && lhs.showBaseCanvas == rhs.showBaseCanvas
+    }
+
     private var accentColor: Color {
         accentTheme.color
     }
 
     var body: some View {
+        #if os(iOS)
+        Image(
+            uiImage: IOSBackdropCache.image(
+                accentTheme: accentTheme,
+                style: style,
+                isDark: colorScheme == .dark,
+                showBaseCanvas: showBaseCanvas
+            )
+        )
+        .resizable()
+        .interpolation(.medium)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        #else
         ZStack {
-            #if os(iOS)
-            if showBaseCanvas {
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [
-                            Color(red: 0.05, green: 0.06, blue: 0.09),
-                            Color(red: 0.07, green: 0.08, blue: 0.12).opacity(0.96),
-                            Color.black
-                        ]
-                        : [
-                            Color(.systemGroupedBackground),
-                            Color(.systemGroupedBackground).opacity(0.95),
-                            Color(.secondarySystemGroupedBackground)
-                        ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                LinearGradient(
-                    colors: [
-                        accentColor.opacity(colorScheme == .dark ? 0.10 : 0.06),
-                        accentTheme.secondaryGlowColor.opacity(colorScheme == .dark ? 0.06 : 0.05),
-                        .clear
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-            #endif
-
             if style == .frosted {
                 Rectangle()
                     .fill(.regularMaterial)
@@ -152,18 +145,10 @@ struct AmbientGlassBackdrop: View {
             }
         }
         .ignoresSafeArea()
+        #endif
     }
 
     private var glowOpacityPrimary: Double {
-        #if os(iOS)
-        switch (style, colorScheme) {
-        case (.vivid, .dark): return 0.30
-        case (.vivid, _): return 0.24
-        case (.frosted, .dark): return 0.18
-        case (.frosted, _): return 0.14
-        case (.subtle, _): return 0.0
-        }
-        #else
         switch (style, colorScheme) {
         case (.vivid, .dark): return 0.20
         case (.vivid, _): return 0.13
@@ -171,19 +156,9 @@ struct AmbientGlassBackdrop: View {
         case (.frosted, _): return 0.07
         case (.subtle, _): return 0.0
         }
-        #endif
     }
 
     private var glowOpacitySecondary: Double {
-        #if os(iOS)
-        switch (style, colorScheme) {
-        case (.vivid, .dark): return 0.22
-        case (.vivid, _): return 0.16
-        case (.frosted, .dark): return 0.12
-        case (.frosted, _): return 0.09
-        case (.subtle, _): return 0.0
-        }
-        #else
         switch (style, colorScheme) {
         case (.vivid, .dark): return 0.14
         case (.vivid, _): return 0.09
@@ -191,9 +166,176 @@ struct AmbientGlassBackdrop: View {
         case (.frosted, _): return 0.045
         case (.subtle, _): return 0.0
         }
-        #endif
     }
 }
+
+#if os(iOS)
+@MainActor
+private enum IOSBackdropCache {
+    private struct Key: Hashable {
+        let accentTheme: AccentTheme
+        let style: GlassBackdropStyle
+        let isDark: Bool
+        let showBaseCanvas: Bool
+    }
+
+    private static var cache: [Key: UIImage] = [:]
+
+    static func image(
+        accentTheme: AccentTheme,
+        style: GlassBackdropStyle,
+        isDark: Bool,
+        showBaseCanvas: Bool
+    ) -> UIImage {
+        let key = Key(
+            accentTheme: accentTheme,
+            style: style,
+            isDark: isDark,
+            showBaseCanvas: showBaseCanvas
+        )
+        if let existing = cache[key] {
+            return existing
+        }
+
+        let size = CGSize(width: 200, height: 420)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = showBaseCanvas
+
+        let rendered = UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
+            let ctx = rendererContext.cgContext
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+            let w = size.width
+            let h = size.height
+
+            let primaryAccent = UIColor(accentTheme.color).resolvedColor(with: traits)
+            let secondaryAccent = UIColor(accentTheme.secondaryGlowColor).resolvedColor(with: traits)
+            let tertiaryAccent = UIColor(accentTheme.tertiaryGlowColor).resolvedColor(with: traits)
+
+            if showBaseCanvas {
+                let topColor: UIColor
+                let midColor: UIColor
+                let bottomColor: UIColor
+
+                if isDark {
+                    topColor = UIColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 1.0)
+                    midColor = UIColor(red: 0.07, green: 0.08, blue: 0.12, alpha: 1.0)
+                    bottomColor = .black
+                } else {
+                    topColor = UIColor.systemGroupedBackground.resolvedColor(with: traits)
+                    midColor = topColor
+                    bottomColor = UIColor.secondarySystemGroupedBackground.resolvedColor(with: traits)
+                }
+
+                if let baseGradient = CGGradient(
+                    colorsSpace: colorSpace,
+                    colors: [topColor.cgColor, midColor.cgColor, bottomColor.cgColor] as CFArray,
+                    locations: [0.0, 0.5, 1.0]
+                ) {
+                    ctx.drawLinearGradient(
+                        baseGradient,
+                        start: .zero,
+                        end: CGPoint(x: w, y: h),
+                        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+                    )
+                }
+
+                let tintStart = primaryAccent.withAlphaComponent(isDark ? 0.10 : 0.06).cgColor
+                let tintMid = secondaryAccent.withAlphaComponent(isDark ? 0.06 : 0.05).cgColor
+                let tintEnd = UIColor.clear.cgColor
+                if let tintGradient = CGGradient(
+                    colorsSpace: colorSpace,
+                    colors: [tintStart, tintMid, tintEnd] as CFArray,
+                    locations: [0.0, 0.5, 1.0]
+                ) {
+                    ctx.drawLinearGradient(
+                        tintGradient,
+                        start: .zero,
+                        end: CGPoint(x: w, y: h),
+                        options: []
+                    )
+                }
+            }
+
+            if style == .frosted {
+                let veil = isDark
+                    ? UIColor(white: 0.12, alpha: 0.24)
+                    : UIColor(white: 0.98, alpha: 0.28)
+                ctx.setFillColor(veil.cgColor)
+                ctx.fill(CGRect(origin: .zero, size: size))
+            }
+
+            if style != .subtle {
+                let primaryAlpha: CGFloat = switch (style, isDark) {
+                case (.vivid, true): 0.30
+                case (.vivid, false): 0.24
+                case (.frosted, true): 0.18
+                case (.frosted, false): 0.14
+                case (.subtle, _): 0.0
+                }
+                let secondaryAlpha: CGFloat = switch (style, isDark) {
+                case (.vivid, true): 0.22
+                case (.vivid, false): 0.16
+                case (.frosted, true): 0.12
+                case (.frosted, false): 0.09
+                case (.subtle, _): 0.0
+                }
+
+                drawRadialGlow(
+                    in: ctx,
+                    colorSpace: colorSpace,
+                    color: primaryAccent.withAlphaComponent(primaryAlpha),
+                    center: CGPoint(x: w * 0.22, y: h * 0.20),
+                    radius: w * 0.85 * 0.5
+                )
+                drawRadialGlow(
+                    in: ctx,
+                    colorSpace: colorSpace,
+                    color: secondaryAccent.withAlphaComponent(secondaryAlpha),
+                    center: CGPoint(x: w * 0.82, y: h * 0.68),
+                    radius: w * 0.78 * 0.5
+                )
+                drawRadialGlow(
+                    in: ctx,
+                    colorSpace: colorSpace,
+                    color: tertiaryAccent.withAlphaComponent(secondaryAlpha),
+                    center: CGPoint(x: w * 0.28, y: h * 0.86),
+                    radius: w * 0.72 * 0.5
+                )
+            }
+        }
+
+        cache[key] = rendered
+        return rendered
+    }
+
+    private static func drawRadialGlow(
+        in ctx: CGContext,
+        colorSpace: CGColorSpace,
+        color: UIColor,
+        center: CGPoint,
+        radius: CGFloat
+    ) {
+        let clear = color.withAlphaComponent(0.0).cgColor
+        guard let gradient = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [color.cgColor, clear] as CFArray,
+            locations: [0.0, 1.0]
+        ) else {
+            return
+        }
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 4,
+            endCenter: center,
+            endRadius: radius,
+            options: [.drawsBeforeStartLocation]
+        )
+    }
+}
+#endif
 
 /// Crisp translucent card surface avoiding vibrancy washout on nested todo text.
 struct GlassCardSurface: ViewModifier {
@@ -208,17 +350,24 @@ struct GlassCardSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        #if os(iOS)
+        let shadowRadius: CGFloat = 4
+        let shadowY: CGFloat = 1.5
+        #else
+        let shadowRadius: CGFloat = isHovering ? 12 : 6
+        let shadowY: CGFloat = isHovering ? 5 : 2
+        #endif
 
         content
             .background {
-                ZStack {
-                    shape.fill(cardFillColor)
-                    if isOverdue && !isCompleted {
-                        shape.fill(Color.red.opacity(colorScheme == .dark ? 0.10 : 0.055))
-                    } else if isSelected {
-                        shape.fill(accentColor.opacity(colorScheme == .dark ? 0.16 : 0.085))
-                    }
-                }
+                shape
+                    .fill(resolvedCardFillColor)
+                    .shadow(
+                        color: Color.black.opacity(shadowOpacity),
+                        radius: shadowRadius,
+                        x: 0,
+                        y: shadowY
+                    )
             }
             .overlay(alignment: .leading) {
                 if !isCompleted && (isOverdue || isDueToday) {
@@ -229,19 +378,46 @@ struct GlassCardSurface: ViewModifier {
                 }
             }
             .overlay {
-                ZStack {
-                    if colorScheme == .light {
-                        shape.strokeBorder(Color.black.opacity(isHovering ? 0.10 : 0.07), lineWidth: 0.75)
-                    }
-                    shape.strokeBorder(borderGradient, lineWidth: isSelected ? 1.15 : 0.85)
-                }
+                shape.strokeBorder(borderGradient, lineWidth: isSelected ? 1.15 : 0.85)
             }
-            .shadow(
-                color: Color.black.opacity(shadowOpacity),
-                radius: isHovering ? 12 : 6,
-                x: 0,
-                y: isHovering ? 5 : 2
-            )
+    }
+
+    private var resolvedCardFillColor: Color {
+        let base = cardFillColor
+        if isOverdue && !isCompleted {
+            return Self.sourceOver(base: base, overlay: .red, overlayAlpha: colorScheme == .dark ? 0.10 : 0.055)
+        }
+        if isSelected {
+            return Self.sourceOver(base: base, overlay: accentColor, overlayAlpha: colorScheme == .dark ? 0.16 : 0.085)
+        }
+        return base
+    }
+
+    private static func sourceOver(base: Color, overlay: Color, overlayAlpha: Double) -> Color {
+        #if os(iOS)
+        let baseUI = UIColor(base)
+        let overUI = UIColor(overlay)
+        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+        var or_: CGFloat = 0, og: CGFloat = 0, ob: CGFloat = 0, oa: CGFloat = 0
+        guard baseUI.getRed(&br, green: &bg, blue: &bb, alpha: &ba),
+              overUI.getRed(&or_, green: &og, blue: &ob, alpha: &oa) else {
+            return base
+        }
+        #else
+        guard let baseNS = NSColor(base).usingColorSpace(.sRGB),
+              let overNS = NSColor(overlay).usingColorSpace(.sRGB) else {
+            return base
+        }
+        let br = baseNS.redComponent, bg = baseNS.greenComponent, bb = baseNS.blueComponent, ba = baseNS.alphaComponent
+        let or_ = overNS.redComponent, og = overNS.greenComponent, ob = overNS.blueComponent
+        #endif
+        let a = CGFloat(overlayAlpha)
+        let outA = a + ba * (1 - a)
+        guard outA > 0 else { return .clear }
+        let r = (or_ * a + br * ba * (1 - a)) / outA
+        let g = (og * a + bg * ba * (1 - a)) / outA
+        let b = (ob * a + bb * ba * (1 - a)) / outA
+        return Color(red: r, green: g, blue: b, opacity: outA)
     }
 
     private var cardFillColor: Color {
@@ -289,15 +465,14 @@ struct GlassCardSurface: ViewModifier {
                 endPoint: .bottomTrailing
             )
         }
-        let topOpacity: Double = colorScheme == .dark
-            ? (isHovering ? 0.28 : 0.16)
-            : 0.90
-        let bottomOpacity: Double = colorScheme == .dark ? 0.05 : 0.16
+        let topColor: Color = colorScheme == .dark
+            ? Color.white.opacity(isHovering ? 0.28 : 0.16)
+            : Color.white.opacity(0.90)
+        let bottomColor: Color = colorScheme == .dark
+            ? Color.white.opacity(0.05)
+            : Color.black.opacity(isHovering ? 0.09 : 0.06)
         return LinearGradient(
-            colors: [
-                Color.white.opacity(topOpacity),
-                Color.white.opacity(bottomOpacity)
-            ],
+            colors: [topColor, bottomColor],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -345,6 +520,56 @@ struct UndoCountdownBar: View {
                 remainingFraction = 0.0
             }
         }
+    }
+}
+
+extension TodoGroupColor {
+    var color: Color {
+        switch self {
+        case .blue: return Color(red: 0.08, green: 0.48, blue: 0.96)
+        case .indigo: return .indigo
+        case .teal: return .teal
+        case .green: return .green
+        case .orange: return .orange
+        case .pink: return .pink
+        case .red: return .red
+        case .gray: return .secondary
+        }
+    }
+}
+
+/// Compact colored group badge shared across macOS and iOS todo rows.
+struct TodoGroupBadge: View {
+    let group: TodoGroup
+    let font: Font
+
+    init(group: TodoGroup, font: Font) {
+        self.group = group
+        self.font = font
+    }
+
+    init(group: TodoGroup, settings: AppSettings) {
+        self.group = group
+        self.font = settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14.5)
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(group.color.color)
+                .frame(width: 6, height: 6)
+
+            Text(group.name)
+                .font(font)
+                .lineLimit(1)
+        }
+        .foregroundStyle(group.color.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(
+            Capsule(style: .continuous)
+                .fill(group.color.color.opacity(0.13))
+        )
     }
 }
 

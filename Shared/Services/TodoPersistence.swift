@@ -1,10 +1,22 @@
 import Foundation
 import os
 
-/// Persistence abstraction for storing and loading todo items.
+/// Persistence abstraction for storing and loading todo items and groups.
 protocol TodoPersistenceProtocol: Sendable {
     func load() throws -> [TodoItem]
     func save(_ items: [TodoItem]) throws
+    func loadSnapshot() throws -> TodoDataSnapshot
+    func saveSnapshot(_ snapshot: TodoDataSnapshot) throws
+}
+
+extension TodoPersistenceProtocol {
+    func loadSnapshot() throws -> TodoDataSnapshot {
+        TodoDataSnapshot(version: 2, items: try load(), groups: [])
+    }
+
+    func saveSnapshot(_ snapshot: TodoDataSnapshot) throws {
+        try save(snapshot.items)
+    }
 }
 
 /// JSON file persistence stored atomically under Application Support by default.
@@ -25,31 +37,89 @@ final class JSONTodoPersistence: TodoPersistenceProtocol, Sendable {
             .appendingPathComponent("todos.json")
     }
 
-    func load() throws -> [TodoItem] {
+    /// Creates a JSON encoder that preserves millisecond precision in ISO-8601 timestamps matching `TodoSyncMerger.milliseconds`.
+    static func makeEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            let totalMs = TodoSyncMerger.milliseconds(date)
+            let wholeSeconds = totalMs >= 0 ? (totalMs / 1000) : ((totalMs - 999) / 1000)
+            let millis = Int(totalMs - wholeSeconds * 1000)
+            let wholeDate = Date(timeIntervalSince1970: TimeInterval(wholeSeconds))
+            let baseString = Date.ISO8601FormatStyle(includingFractionalSeconds: false).format(wholeDate)
+            let formatted: String
+            if baseString.hasSuffix("Z") {
+                formatted = String(baseString.dropLast()) + String(format: ".%03dZ", millis)
+            } else {
+                formatted = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(
+                    Date(timeIntervalSince1970: Double(totalMs) / 1000.0)
+                )
+            }
+            try container.encode(formatted)
+        }
+        return encoder
+    }
+
+    /// Creates a JSON decoder supporting both fractional-second and legacy whole-second ISO-8601 timestamps.
+    static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let string = try container.decode(String.self)
+            if let date = try? Date(string, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+                return date
+            }
+            if let date = try? Date(string, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: false)) {
+                return date
+            }
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Expected ISO-8601 date string, got \(string)"
+            )
+        }
+        return decoder
+    }
+
+    /// Decodes either v2 `TodoDataSnapshot` object or legacy v1 `[TodoItem]` array.
+    static func decodeSnapshot(from data: Data) throws -> TodoDataSnapshot {
+        let decoder = makeDecoder()
+        if let snapshot = try? decoder.decode(TodoDataSnapshot.self, from: data) {
+            return snapshot
+        }
+        let legacyItems = try decoder.decode([TodoItem].self, from: data)
+        return TodoDataSnapshot(version: 2, items: legacyItems, groups: [])
+    }
+
+    func loadSnapshot() throws -> TodoDataSnapshot {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return []
+            return TodoDataSnapshot(version: 2, items: [], groups: [])
         }
         let data = try Data(contentsOf: fileURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         do {
-            return try decoder.decode([TodoItem].self, from: data)
+            return try Self.decodeSnapshot(from: data)
         } catch {
             backupCorruptFile()
             throw error
         }
     }
 
-    func save(_ items: [TodoItem]) throws {
+    func saveSnapshot(_ snapshot: TodoDataSnapshot) throws {
         let directory = fileURL.deletingLastPathComponent()
         if !FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(items)
+        let encoder = Self.makeEncoder()
+        let data = try encoder.encode(snapshot)
         try data.write(to: fileURL, options: .atomic)
+    }
+
+    func load() throws -> [TodoItem] {
+        try loadSnapshot().items
+    }
+
+    func save(_ items: [TodoItem]) throws {
+        try saveSnapshot(TodoDataSnapshot(version: 2, items: items, groups: []))
     }
 
     private func backupCorruptFile() {

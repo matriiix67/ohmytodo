@@ -96,6 +96,7 @@ final class TodoSorterTests: XCTestCase {
         let lateNight = makeDate(2026, 12, 5, 22, 30) // Saturday night
         let presets = TodoSorter.presetDates(now: lateNight, calendar: calendar)
         XCTAssertEqual(presets.count, 4)
+        XCTAssertEqual(Set(presets.map(\.date)).count, 4)
         for preset in presets {
             XCTAssertGreaterThan(preset.date, lateNight, "Preset \(preset.label) must be in the future")
         }

@@ -1,0 +1,4 @@
+// Copy this file to Config/Local.xcconfig and set your Apple Developer Team ID
+// to build with iCloud entitlements and automatic signing.
+// Config/Local.xcconfig is gitignored.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID

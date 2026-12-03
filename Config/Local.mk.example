@@ -1,0 +1,3 @@
+# Copy this file to Config/Local.mk to configure your local iPhone device UDID for `make ios-install`.
+# Config/Local.mk is gitignored.
+IOS_DEVICE_ID = YOUR_IPHONE_UDID

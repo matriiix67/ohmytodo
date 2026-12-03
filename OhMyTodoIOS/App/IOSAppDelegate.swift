@@ -20,14 +20,6 @@ final class IOSAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
     ) -> Bool {
         guard !RuntimeEnvironment.isRunningTests else { return true }
 
-        if Self.sharedSettings?.iCloudSyncEnabled == true {
-            Task { @MainActor in
-                if let store = self.resolvedStore, !store.isICloudSyncEnabled {
-                    _ = await store.setICloudSyncEnabled(true)
-                }
-            }
-        }
-
         if Bundle.main.bundleURL.pathExtension == "app",
            Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self

@@ -18,6 +18,8 @@ typealias DockBadgeServiceProtocol = AppBadgeServiceProtocol
 final class SystemAppBadgeService: AppBadgeServiceProtocol, @unchecked Sendable {
     #if os(iOS)
     private static let logger = Logger(subsystem: "com.ohmytodo.app", category: "AppBadge")
+    @MainActor private var latestRequestedCount: Int = 0
+    @MainActor private var badgeUpdateTask: Task<Void, Never>?
     #endif
 
     @MainActor
@@ -32,11 +34,36 @@ final class SystemAppBadgeService: AppBadgeServiceProtocol, @unchecked Sendable 
         else {
             return
         }
-        Task {
-            do {
-                try await UNUserNotificationCenter.current().setBadgeCount(clamped)
-            } catch {
-                Self.logger.error("Failed updating iOS badge count: \(error.localizedDescription, privacy: .public)")
+        latestRequestedCount = clamped
+        guard badgeUpdateTask == nil else { return }
+
+        badgeUpdateTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.badgeUpdateTask = nil }
+
+            let center = UNUserNotificationCenter.current()
+            var appliedCount: Int?
+
+            while !Task.isCancelled {
+                let target = self.latestRequestedCount
+                if appliedCount == target {
+                    break
+                }
+                let settings = await center.notificationSettings()
+                switch settings.authorizationStatus {
+                case .authorized, .provisional, .ephemeral:
+                    break
+                default:
+                    return
+                }
+                let latest = self.latestRequestedCount
+                do {
+                    try await center.setBadgeCount(latest)
+                    appliedCount = latest
+                } catch {
+                    Self.logger.error("Failed updating iOS badge count: \(error.localizedDescription, privacy: .public)")
+                    return
+                }
             }
         }
         #endif

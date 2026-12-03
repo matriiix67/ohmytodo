@@ -20,6 +20,35 @@ enum SmartDateParser {
         let minute: Int
     }
 
+    private static let relativeCorePattern = #"(?:(\d+)\s*(?:分钟|分|min|m)后|(半|半个)\s*(?:小时|钟头)后|(\d+(?:\.5)?|一|两|二|三)\s*(?:小时|个小时|h)后)"#
+    private static let dayCorePattern = #"(今天晚上|今天|今日|今晚|明天早上|明天晚上|明早|明晚|明天|明日|大后天|后天|(?:下周|下星期)[一二三四五六日天]|(?:本周)?(?:周|星期)[一二三四五六日天])"#
+    private static let clockCorePattern = #"(?:(上午|早上|中午|下午|晚上|傍晚)\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,2})点半|(\d{1,2})点(\d{1,2})分?|(\d{1,2})点)"#
+
+    private static let relativePrefixRegex = try! NSRegularExpression(
+        pattern: "^\(relativeCorePattern)(?=$|\\s|[\\p{Han}，,、\\-])",
+        options: [.caseInsensitive]
+    )
+    private static let relativeSuffixRegex = try! NSRegularExpression(
+        pattern: "(?:^|\\s|[，,、\\-])(\(relativeCorePattern))$",
+        options: [.caseInsensitive]
+    )
+    private static let dayClockPrefixRegex = try! NSRegularExpression(
+        pattern: "^\(dayCorePattern)(?:\\s*\(clockCorePattern))?(?=$|\\s|[\\p{Han}，,、\\-])",
+        options: []
+    )
+    private static let dayClockSuffixRegex = try! NSRegularExpression(
+        pattern: "(?:^|\\s|[，,、\\-])(\(dayCorePattern)(?:\\s*\(clockCorePattern))?)$",
+        options: []
+    )
+    private static let standaloneClockPrefixRegex = try! NSRegularExpression(
+        pattern: "^\(clockCorePattern)(?=$|\\s|[\\p{Han}，,、\\-])",
+        options: []
+    )
+    private static let standaloneClockSuffixRegex = try! NSRegularExpression(
+        pattern: "(?:^|\\s|[，,、\\-])(\(clockCorePattern))$",
+        options: []
+    )
+
     static func parse(
         _ input: String,
         now: Date = Date(),
@@ -54,16 +83,8 @@ enum SmartDateParser {
         now: Date,
         calendar: Calendar
     ) -> SmartDateParseResult? {
-        let core = #"(?:(\d+)\s*(?:分钟|分|min|m)后|(半|半个)\s*(?:小时|钟头)后|(\d+(?:\.5)?|一|两|二|三)\s*(?:小时|个小时|h)后)"#
-        let pattern: String = switch position {
-        case .prefix:
-            "^\(core)(?=$|\\s|[\\p{Han}，,、\\-])"
-        case .suffix:
-            "(?:^|\\s|[，,、\\-])(\(core))$"
-        }
-
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-              let match = firstMatch(regex, in: normalized) else {
+        let regex = position == .prefix ? relativePrefixRegex : relativeSuffixRegex
+        guard let match = firstMatch(regex, in: normalized) else {
             return nil
         }
 
@@ -106,19 +127,8 @@ enum SmartDateParser {
         now: Date,
         calendar: Calendar
     ) -> SmartDateParseResult? {
-        let dayCore = #"(今天晚上|今天|今日|今晚|明天早上|明天晚上|明早|明晚|明天|明日|大后天|后天|(?:下周|下星期)[一二三四五六日天]|(?:本周)?(?:周|星期)[一二三四五六日天])"#
-        let clockCore = #"(?:(上午|早上|中午|下午|晚上|傍晚)\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,2})点半|(\d{1,2})点(\d{1,2})分?|(\d{1,2})点)"#
-        let core = "\(dayCore)(?:\\s*\(clockCore))?"
-
-        let pattern: String = switch position {
-        case .prefix:
-            "^\(core)(?=$|\\s|[\\p{Han}，,、\\-])"
-        case .suffix:
-            "(?:^|\\s|[，,、\\-])(\(core))$"
-        }
-
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []),
-              let match = firstMatch(regex, in: normalized) else {
+        let regex = position == .prefix ? dayClockPrefixRegex : dayClockSuffixRegex
+        guard let match = firstMatch(regex, in: normalized) else {
             return nil
         }
 
@@ -165,16 +175,8 @@ enum SmartDateParser {
         now: Date,
         calendar: Calendar
     ) -> SmartDateParseResult? {
-        let clockCore = #"(?:(上午|早上|中午|下午|晚上|傍晚)\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,2})点半|(\d{1,2})点(\d{1,2})分?|(\d{1,2})点)"#
-        let pattern: String = switch position {
-        case .prefix:
-            "^\(clockCore)(?=$|\\s|[\\p{Han}，,、\\-])"
-        case .suffix:
-            "(?:^|\\s|[，,、\\-])(\(clockCore))$"
-        }
-
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []),
-              let match = firstMatch(regex, in: normalized) else {
+        let regex = position == .prefix ? standaloneClockPrefixRegex : standaloneClockSuffixRegex
+        guard let match = firstMatch(regex, in: normalized) else {
             return nil
         }
 
@@ -324,7 +326,17 @@ enum SmartDateParser {
             return nil
         }
 
-        let finalHour = clock?.hour ?? defaultHour
+        let isEveningKeyword = (keyword == "今晚" || keyword == "今天晚上" || keyword == "明晚" || keyword == "明天晚上")
+        let isMorningKeyword = (keyword == "明早" || keyword == "明天早上")
+
+        var finalHour = clock?.hour ?? defaultHour
+        if let clock, clock.period == nil {
+            if isEveningKeyword && (1...11).contains(finalHour) {
+                finalHour += 12
+            } else if isMorningKeyword && finalHour == 12 {
+                finalHour = 0
+            }
+        }
         let finalMinute = clock?.minute ?? 0
         var candidate = TodoSorter.applyingTime(hour: finalHour, minute: finalMinute, to: targetDay, calendar: calendar)
 

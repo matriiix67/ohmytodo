@@ -1,12 +1,15 @@
+-include Config/Local.mk
+
 PROJECT := OhMyTodo.xcodeproj
 SCHEME := OhMyTodo
 IOS_SCHEME := OhMyTodoIOS
-IOS_DESTINATION ?= platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+DETECTED_IOS_DESTINATION = $(shell python3 -c "import json,subprocess; data=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j'])); cands=[(d.get('state')=='Booted', rt, d['udid']) for rt,devs in data.get('devices',{}).items() if 'iOS' in rt for d in devs if 'iPhone' in d.get('name','')]; cands.sort(key=lambda x:(x[0], x[1]), reverse=True); print(f'platform=iOS Simulator,id={cands[0][2]}' if cands else 'generic/platform=iOS Simulator')" 2>/dev/null || echo "generic/platform=iOS Simulator")
+IOS_DESTINATION ?= $(DETECTED_IOS_DESTINATION)
 DERIVED := build
 DIST := dist
 VERSION ?= 1.0.0
 
-.PHONY: icon generate build test run install package ios-build ios-test clean
+.PHONY: icon generate build test test-unsigned run install package ios-build ios-test ios-install clean
 
 icon:
 	swift scripts/generate_icon.swift
@@ -20,6 +23,9 @@ build: generate
 test: generate
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug -derivedDataPath $(DERIVED) -allowProvisioningUpdates test
 
+test-unsigned: generate
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug -derivedDataPath $(DERIVED) CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" test
+
 run: build
 	open $(DERIVED)/Build/Products/Debug/OhMyTodo.app
 
@@ -31,6 +37,7 @@ install: generate
 	/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f /Applications/OhMyTodo.app
 	@echo "已安装到 /Applications/OhMyTodo.app"
 
+# Note: Public distribution with iCloud entitlements requires Developer ID signing and notarization.
 package: generate
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED) -allowProvisioningUpdates build
 	mkdir -p $(DIST)
@@ -44,6 +51,12 @@ ios-build: generate
 
 ios-test: generate
 	xcodebuild -project $(PROJECT) -scheme $(IOS_SCHEME) -destination "$(IOS_DESTINATION)" -configuration Debug -derivedDataPath $(DERIVED) test
+
+ios-install: generate
+	@test -n "$(IOS_DEVICE_ID)" || (echo "请先在 Config/Local.mk 配置 IOS_DEVICE_ID，或执行 make ios-install IOS_DEVICE_ID=<UDID>" && exit 1)
+	xcodebuild -project $(PROJECT) -scheme $(IOS_SCHEME) -destination "id=$(IOS_DEVICE_ID)" -configuration Release -derivedDataPath $(DERIVED) -allowProvisioningUpdates build
+	xcrun devicectl device install app --device $(IOS_DEVICE_ID) $(DERIVED)/Build/Products/Release-iphoneos/OhMyTodo.app
+	@echo "已安装 Release 版本到 iPhone ($(IOS_DEVICE_ID))"
 
 clean:
 	rm -rf $(DERIVED) $(DIST) $(PROJECT)

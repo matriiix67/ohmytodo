@@ -1,29 +1,53 @@
 import SwiftUI
 
-/// Touch-first frosted Liquid Glass todo row for iOS with haptic checkbox, reminder pill, and overdue snooze.
-struct IOSTodoRowView: View {
+/// Pre-resolved typography and sizing metrics passed once from `IOSMainView` to avoid per-row font resolution.
+struct IOSTodoRowTypography: Equatable {
+    let titleFont: Font
+    let pillFont: Font
+    let completedFont: Font
+    let metaFont: Font
+    let groupBadgeFont: Font
+    let checkboxIconSize: CGFloat
+    let checkboxFrameSize: CGFloat
+}
+
+/// Pure, `Equatable` touch-first iOS todo row that skips SwiftUI re-evaluation during 120Hz scrolling.
+struct IOSTodoRowView: View, Equatable {
     let item: TodoItem
-    let isSelected: Bool
-    @Bindable var store: TodoStore
-    let settings: AppSettings
+    let group: TodoGroup?
+    let visualState: ReminderVisualState
+    let isHighlighted: Bool
+    let isUrgentSoon: Bool
+    let reminderText: String?
+    let completedText: String?
+    let originalReminderText: String?
+    let accentColor: Color
+    let typography: IOSTodoRowTypography
+    let availableGroups: [TodoGroup]
+
+    let onToggle: () -> Void
     let onEdit: () -> Void
     let onPickDate: () -> Void
+    let onSnooze: () -> Void
+    let onClearReminder: () -> Void
+    let onAssignGroup: (UUID?) -> Void
+    let onDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var checkboxBounce: Bool = false
 
-    private var visualState: ReminderVisualState {
-        TodoSorter.visualState(for: item, now: store.now)
-    }
-
-    private var checkboxIconSize: CGFloat {
-        min(max(24 * settings.fontScale, 20), 30)
-    }
-
-    private var isUrgentSoon: Bool {
-        guard !item.isCompleted, let reminderDate = item.reminderDate else { return false }
-        let diff = reminderDate.timeIntervalSince(store.now)
-        return diff > 0 && diff <= 3600
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item
+            && lhs.group == rhs.group
+            && lhs.visualState == rhs.visualState
+            && lhs.isHighlighted == rhs.isHighlighted
+            && lhs.isUrgentSoon == rhs.isUrgentSoon
+            && lhs.reminderText == rhs.reminderText
+            && lhs.completedText == rhs.completedText
+            && lhs.originalReminderText == rhs.originalReminderText
+            && lhs.accentColor == rhs.accentColor
+            && lhs.typography == rhs.typography
+            && lhs.availableGroups == rhs.availableGroups
     }
 
     var body: some View {
@@ -31,57 +55,66 @@ struct IOSTodoRowView: View {
             Button {
                 HapticFeedback.perform(.generic)
                 checkboxBounce = true
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                    store.toggleCompletion(id: item.id)
-                }
+                onToggle()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
                     checkboxBounce = false
                 }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: checkboxIconSize, weight: .medium))
+                    .font(.system(size: typography.checkboxIconSize, weight: .medium))
                     .foregroundStyle(checkboxColor)
                     .contentTransition(.symbolEffect(.replace))
                     .scaleEffect(checkboxBounce ? 1.18 : 1.0)
                     .animation(.spring(response: 0.22, dampingFraction: 0.62), value: checkboxBounce)
-                    .frame(width: max(32, checkboxIconSize + 8), height: max(32, checkboxIconSize + 8))
+                    .frame(width: typography.checkboxFrameSize, height: typography.checkboxFrameSize)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(item.isCompleted ? "标记「\(item.title)」为未完成" : "标记「\(item.title)」为已完成")
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.title)
-                    .font(settings.font(size: 16, weight: .medium))
+                    .font(typography.titleFont)
                     .strikethrough(item.isCompleted, color: titleInkColor)
                     .foregroundStyle(titleInkColor)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onEdit)
 
                 if item.isCompleted {
                     completedMetadataRow
-                } else if let reminderDate = item.reminderDate {
-                    Button {
-                        onPickDate()
-                    } label: {
-                        reminderPill(for: reminderDate)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onEdit)
+                } else if reminderText != nil || group != nil {
+                    HStack(spacing: 6) {
+                        if let reminderText {
+                            Button(action: onPickDate) {
+                                reminderPill(labelText: reminderText)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("修改提醒时间，\(reminderText)")
+                        }
+
+                        if let group {
+                            TodoGroupBadge(group: group, font: typography.groupBadgeFont)
+                        }
+
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: 22)
+                            .contentShape(Rectangle())
+                            .onTapGesture(perform: onEdit)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                store.selectedTodoID = item.id
-                onEdit()
-            }
 
             if visualState == .overdue && !item.isCompleted {
                 Button {
                     HapticFeedback.perform(.alignment)
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                        store.snooze(id: item.id, minutes: 10)
-                    }
+                    onSnooze()
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "clock.arrow.circlepath")
@@ -98,45 +131,65 @@ struct IOSTodoRowView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("推迟 10 分钟")
             }
         }
-        .padding(.leading, 14)
+        .padding(.leading, 8)
         .padding(.trailing, 14)
         .padding(.vertical, 12)
         .glassCardSurface(
             isHovering: false,
-            isSelected: isSelected,
+            isSelected: isHighlighted,
             isOverdue: visualState == .overdue,
             isDueToday: visualState == .dueToday,
             isCompleted: item.isCompleted,
-            accentColor: settings.accentColor
+            accentColor: accentColor
         )
         .contextMenu {
             Button(item.isCompleted ? "标记为未完成" : "标记为已完成") {
                 HapticFeedback.perform(.generic)
-                store.toggleCompletion(id: item.id)
+                onToggle()
             }
-            Button("编辑待办") {
-                onEdit()
-            }
-            Button("设定/修改提醒时间") {
-                onPickDate()
-            }
+            Button("编辑待办", action: onEdit)
+            Button("设定/修改提醒时间", action: onPickDate)
             if !item.isCompleted && item.reminderDate != nil {
                 Button("推迟 10 分钟") {
                     HapticFeedback.perform(.alignment)
-                    store.snooze(id: item.id, minutes: 10)
+                    onSnooze()
                 }
             }
             if item.reminderDate != nil {
-                Button("清除提醒时间") {
-                    store.updateReminder(id: item.id, date: nil)
+                Button("清除提醒时间", action: onClearReminder)
+            }
+            if !availableGroups.isEmpty {
+                Menu("移动到分组") {
+                    Button {
+                        onAssignGroup(nil)
+                    } label: {
+                        if group == nil {
+                            Label("未分组", systemImage: "checkmark")
+                        } else {
+                            Text("未分组")
+                        }
+                    }
+                    Divider()
+                    ForEach(availableGroups) { candidate in
+                        Button {
+                            onAssignGroup(candidate.id)
+                        } label: {
+                            if item.groupID == candidate.id {
+                                Label(candidate.name, systemImage: "checkmark")
+                            } else {
+                                Text(candidate.name)
+                            }
+                        }
+                    }
                 }
             }
             Divider()
             Button("删除", role: .destructive) {
                 HapticFeedback.perform(.generic)
-                store.deleteTodo(id: item.id)
+                onDelete()
             }
         }
     }
@@ -144,16 +197,19 @@ struct IOSTodoRowView: View {
     @ViewBuilder
     private var completedMetadataRow: some View {
         HStack(spacing: 6) {
-            if let completedAt = item.completedAt {
-                Text(TodoSorter.formatCompletedAt(completedAt, now: store.now))
-                    .font(settings.font(size: 12, weight: .regular, minSize: 11, maxSize: 14.5))
+            if let completedText {
+                Text(completedText)
+                    .font(typography.completedFont)
                     .foregroundStyle(.secondary)
             }
-            if let reminderDate = item.reminderDate {
-                Text("· 原提醒 \(TodoSorter.formatReminderDate(reminderDate, now: store.now))")
-                    .font(settings.font(size: 11.5, weight: .regular, minSize: 10.5, maxSize: 14))
+            if let originalReminderText {
+                Text(originalReminderText)
+                    .font(typography.metaFont)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+            }
+            if let group {
+                TodoGroupBadge(group: group, font: typography.groupBadgeFont)
             }
         }
     }
@@ -167,7 +223,7 @@ struct IOSTodoRowView: View {
 
     private var checkboxColor: Color {
         if item.isCompleted {
-            return settings.accentColor
+            return accentColor
         }
         if visualState == .overdue {
             return .red.opacity(0.88)
@@ -179,16 +235,14 @@ struct IOSTodoRowView: View {
     }
 
     @ViewBuilder
-    private func reminderPill(for date: Date) -> some View {
-        let labelText = TodoSorter.formatRelativeReminder(date, now: store.now)
-
+    private func reminderPill(labelText: String) -> some View {
         let foreground: Color = switch visualState {
         case .overdue:
             .red
         case .dueToday:
             .orange
         case .upcoming:
-            settings.accentColor
+            accentColor
         case .completedWithDate, .none:
             .secondary
         }
@@ -199,7 +253,7 @@ struct IOSTodoRowView: View {
         case .dueToday:
             .orange.opacity(0.15)
         case .upcoming:
-            settings.accentColor.opacity(0.13)
+            accentColor.opacity(0.13)
         case .completedWithDate, .none:
             Color.secondary.opacity(0.16)
         }
@@ -215,7 +269,7 @@ struct IOSTodoRowView: View {
             }
 
             Text(labelText)
-                .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15))
+                .font(typography.pillFont)
                 .lineLimit(1)
         }
         .foregroundStyle(foreground)

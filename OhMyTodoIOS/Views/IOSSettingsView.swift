@@ -7,7 +7,6 @@ struct IOSSettingsView: View {
     @Bindable var store: TodoStore
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     @State private var installedFontFamilies: [String] = IOSSettingsView.cachedFontFamilies ?? []
     @State private var isSendingTestNotification: Bool = false
     @State private var testNotificationFeedback: String?
@@ -72,47 +71,7 @@ struct IOSSettingsView: View {
     // MARK: - Live Preview
 
     private var previewSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("实时效果预览", symbol: "sparkles")
-
-            HStack(spacing: 12) {
-                Image(systemName: "circle")
-                    .font(.system(size: min(max(24 * settings.fontScale, 20), 30), weight: .medium))
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.48) : Color.black.opacity(0.36))
-                    .frame(width: 28, height: 28)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("下午 15:00 评审产品设计")
-                        .font(settings.font(size: 16, weight: .medium))
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.88))
-
-                    HStack(spacing: 5) {
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text("今天 15:00")
-                            .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15))
-                    }
-                    .foregroundStyle(settings.accentColor)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(settings.accentColor.opacity(0.14))
-                    )
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .glassCardSurface(
-                isHovering: false,
-                isSelected: true,
-                isOverdue: false,
-                isCompleted: false,
-                accentColor: settings.accentColor
-            )
-        }
+        SettingsLivePreviewCard(settings: settings)
     }
 
     // MARK: - Appearance
@@ -144,7 +103,7 @@ struct IOSSettingsView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .iosSettingsOptionSurface(
+                                .settingsOptionSurface(
                                     isSelected: isSelected,
                                     accentColor: settings.accentColor,
                                     cornerRadius: 12
@@ -192,6 +151,7 @@ struct IOSSettingsView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(theme.label)
                         }
                         Spacer()
                     }
@@ -216,7 +176,7 @@ struct IOSSettingsView: View {
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .iosSettingsOptionSurface(
+                                    .settingsOptionSurface(
                                         isSelected: isSelected,
                                         accentColor: settings.accentColor
                                     )
@@ -262,7 +222,7 @@ struct IOSSettingsView: View {
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .iosSettingsOptionSurface(
+                                    .settingsOptionSurface(
                                         isSelected: isSelected,
                                         accentColor: settings.accentColor
                                     )
@@ -274,24 +234,13 @@ struct IOSSettingsView: View {
 
                 Divider()
 
-                HStack {
-                    Text("自定义字体")
-                        .font(.system(size: 14, weight: .medium))
-
-                    Spacer()
-
-                    Picker(
-                        "自定义字体",
-                        selection: $settings.customFontFamily
-                    ) {
-                        Text("跟随风格（推荐）").tag("")
-                        ForEach(installedFontFamilies, id: \.self) { family in
-                            Text(family).tag(family)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
+                EquatableFontFamilyPickerRow(
+                    selection: settings.customFontFamily,
+                    families: installedFontFamilies
+                ) { newValue in
+                    settings.customFontFamily = newValue
                 }
+                .equatable()
 
                 Divider()
 
@@ -323,7 +272,7 @@ struct IOSSettingsView: View {
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 7)
-                                    .iosSettingsOptionSurface(
+                                    .settingsOptionSurface(
                                         isSelected: isSelected,
                                         accentColor: settings.accentColor
                                     )
@@ -366,7 +315,7 @@ struct IOSSettingsView: View {
                                 .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .iosSettingsOptionSurface(
+                                .settingsOptionSurface(
                                     isSelected: isSelected,
                                     accentColor: settings.accentColor
                                 )
@@ -405,7 +354,7 @@ struct IOSSettingsView: View {
                             settings.iCloudSyncEnabled = newValue
                             Task {
                                 let succeeded = await store.setICloudSyncEnabled(newValue)
-                                if newValue && !succeeded {
+                                if newValue && !succeeded && settings.iCloudSyncEnabled {
                                     settings.iCloudSyncEnabled = false
                                 }
                             }
@@ -429,7 +378,7 @@ struct IOSSettingsView: View {
                     Button("立即同步") {
                         HapticFeedback.perform(.alignment)
                         Task {
-                            await store.syncWithCloudNow()
+                            await store.syncOrReconnectICloud()
                         }
                     }
                     .buttonStyle(.glass)
@@ -614,74 +563,6 @@ struct IOSSettingsView: View {
     }
 
     private func sectionTitle(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(settings.accentColor)
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-        }
-        .padding(.horizontal, 4)
-    }
-}
-
-private struct IOSSettingsOptionSurfaceModifier: ViewModifier {
-    let isSelected: Bool
-    let accentColor: Color
-    let cornerRadius: CGFloat?
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                if let cornerRadius {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(fillColor)
-                } else {
-                    Capsule(style: .continuous)
-                        .fill(fillColor)
-                }
-            }
-            .overlay {
-                if let cornerRadius {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: isSelected ? 1.0 : 0.6)
-                } else {
-                    Capsule(style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: isSelected ? 1.0 : 0.6)
-                }
-            }
-            .contentShape(Rectangle())
-    }
-
-    private var fillColor: Color {
-        if isSelected {
-            return accentColor.opacity(colorScheme == .dark ? 0.24 : 0.14)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045)
-    }
-
-    private var borderColor: Color {
-        if isSelected {
-            return accentColor.opacity(0.45)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07)
-    }
-}
-
-private extension View {
-    func iosSettingsOptionSurface(
-        isSelected: Bool,
-        accentColor: Color,
-        cornerRadius: CGFloat? = nil
-    ) -> some View {
-        modifier(
-            IOSSettingsOptionSurfaceModifier(
-                isSelected: isSelected,
-                accentColor: accentColor,
-                cornerRadius: cornerRadius
-            )
-        )
+        SettingsSectionTitle(title: title, symbol: symbol, accentColor: settings.accentColor)
     }
 }

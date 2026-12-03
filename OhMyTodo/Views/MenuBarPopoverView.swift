@@ -327,14 +327,31 @@ private struct MenuBarTodoRow: View {
                     .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.88))
                     .lineLimit(1)
 
-                if let date = item.reminderDate {
-                    Text(TodoSorter.formatRelativeReminder(date, now: store.now))
-                        .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
-                        .foregroundStyle(
-                            visualState == .overdue
-                                ? .red
-                                : (visualState == .dueToday ? .orange : settings.accentColor)
-                        )
+                let group = store.group(for: item.groupID)
+                if item.reminderDate != nil || group != nil {
+                    HStack(spacing: 6) {
+                        if let date = item.reminderDate {
+                            Text(TodoSorter.formatRelativeReminder(date, now: store.now))
+                                .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
+                                .foregroundStyle(
+                                    visualState == .overdue
+                                        ? .red
+                                        : (visualState == .dueToday ? .orange : settings.accentColor)
+                                )
+                        }
+
+                        if let group {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(group.color.color)
+                                    .frame(width: 6, height: 6)
+                                Text(group.name)
+                                    .font(settings.font(size: 11, weight: .medium, minSize: 10, maxSize: 13.5))
+                                    .foregroundStyle(group.color.color)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
                 }
             }
 

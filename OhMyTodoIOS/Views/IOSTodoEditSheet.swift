@@ -2,22 +2,29 @@ import SwiftUI
 
 /// Native iOS sheet for editing a todo's title, reminder schedule, completion status, or deletion.
 struct IOSTodoEditSheet: View {
-    let item: TodoItem
+    let itemID: UUID
     @Bindable var store: TodoStore
     let settings: AppSettings
 
     @Environment(\.dismiss) private var dismiss
     @State private var draftTitle: String
     @State private var draftReminderDate: Date?
+    @State private var draftGroupID: UUID?
     @State private var isShowingDatePicker: Bool = false
+    @State private var isShowingGroupManager: Bool = false
     @FocusState private var isTitleFocused: Bool
 
     init(item: TodoItem, store: TodoStore, settings: AppSettings) {
-        self.item = item
+        self.itemID = item.id
         self.store = store
         self.settings = settings
         _draftTitle = State(initialValue: item.title)
         _draftReminderDate = State(initialValue: item.reminderDate)
+        _draftGroupID = State(initialValue: item.groupID)
+    }
+
+    private var liveItem: TodoItem? {
+        store.items.first(where: { $0.id == itemID })
     }
 
     private var canSave: Bool {
@@ -40,6 +47,7 @@ struct IOSTodoEditSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         titleSection
+                        groupSection
                         reminderSection
                         quickActionsSection
                     }
@@ -72,11 +80,19 @@ struct IOSTodoEditSheet: View {
                     draftReminderDate = newDate
                 }
             }
+            .sheet(isPresented: $isShowingGroupManager) {
+                IOSGroupManagerSheet(store: store, settings: settings)
+            }
         }
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .onChange(of: liveItem == nil) { _, disappeared in
+            if disappeared {
+                dismiss()
+            }
+        }
     }
 
     private var titleSection: some View {
@@ -98,6 +114,87 @@ struct IOSTodoEditSheet: View {
                     isCompleted: false,
                     accentColor: settings.accentColor
                 )
+        }
+    }
+
+    private var groupSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("所属分组")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button("管理分组") {
+                    isShowingGroupManager = true
+                }
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(settings.accentColor)
+            }
+            .padding(.horizontal, 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    let isUngrouped = store.group(for: draftGroupID) == nil
+                    Button {
+                        HapticFeedback.perform(.alignment)
+                        draftGroupID = nil
+                    } label: {
+                        Text("未分组")
+                            .font(settings.font(size: 13.5, weight: isUngrouped ? .semibold : .medium, minSize: 12, maxSize: 16.5))
+                            .foregroundStyle(isUngrouped ? settings.accentColor : .primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(isUngrouped ? settings.accentColor.opacity(0.16) : Color.primary.opacity(0.06))
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(isUngrouped ? settings.accentColor.opacity(0.45) : Color.clear, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(store.groups) { group in
+                        let isSelected = draftGroupID == group.id
+                        Button {
+                            HapticFeedback.perform(.alignment)
+                            draftGroupID = group.id
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(group.color.color)
+                                    .frame(width: 7.5, height: 7.5)
+                                Text(group.name)
+                                    .font(settings.font(size: 13.5, weight: isSelected ? .semibold : .medium, minSize: 12, maxSize: 16.5))
+                                    .foregroundStyle(isSelected ? group.color.color : .primary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(isSelected ? group.color.color.opacity(0.16) : Color.primary.opacity(0.06))
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(isSelected ? group.color.color.opacity(0.50) : Color.clear, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .padding(12)
+            .glassCardSurface(
+                isHovering: false,
+                isSelected: false,
+                isOverdue: false,
+                isCompleted: false,
+                accentColor: settings.accentColor
+            )
         }
     }
 
@@ -142,6 +239,7 @@ struct IOSTodoEditSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("清除提醒时间")
                     }
                 }
 
@@ -157,7 +255,9 @@ struct IOSTodoEditSheet: View {
                     ForEach(quickPresets) { preset in
                         Button {
                             HapticFeedback.perform(.alignment)
-                            draftReminderDate = preset.date
+                            draftReminderDate = preset.id == "1h"
+                                ? (TodoSorter.presetDates(now: Date()).first(where: { $0.id == "1h" })?.date ?? preset.date)
+                                : preset.date
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "clock")
@@ -191,17 +291,21 @@ struct IOSTodoEditSheet: View {
     }
 
     private var quickActionsSection: some View {
-        GlassEffectContainer(spacing: 10) {
+        let isCompleted = liveItem?.isCompleted ?? false
+        let hasReminder = (draftReminderDate ?? liveItem?.reminderDate) != nil
+
+        return GlassEffectContainer(spacing: 10) {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
                     Button {
                         HapticFeedback.perform(.generic)
-                        store.toggleCompletion(id: item.id)
+                        persistDraftChangesIfValid()
+                        store.toggleCompletion(id: itemID)
                         dismiss()
                     } label: {
                         Label(
-                            item.isCompleted ? "标记未完成" : "标记已完成",
-                            systemImage: item.isCompleted ? "arrow.uturn.backward.circle" : "checkmark.circle.fill"
+                            isCompleted ? "标记未完成" : "标记已完成",
+                            systemImage: isCompleted ? "arrow.uturn.backward.circle" : "checkmark.circle.fill"
                         )
                         .font(settings.font(size: 14, weight: .semibold, minSize: 13, maxSize: 17))
                         .frame(maxWidth: .infinity)
@@ -209,10 +313,11 @@ struct IOSTodoEditSheet: View {
                     }
                     .buttonStyle(.glass)
 
-                    if !item.isCompleted && item.reminderDate != nil {
+                    if !isCompleted && hasReminder {
                         Button {
                             HapticFeedback.perform(.alignment)
-                            store.snooze(id: item.id, minutes: 10)
+                            persistDraftChangesIfValid()
+                            store.snooze(id: itemID, minutes: 10)
                             dismiss()
                         } label: {
                             Label("推迟 10 分钟", systemImage: "clock.arrow.circlepath")
@@ -227,7 +332,7 @@ struct IOSTodoEditSheet: View {
 
                 Button(role: .destructive) {
                     HapticFeedback.perform(.generic)
-                    store.deleteTodo(id: item.id)
+                    store.deleteTodo(id: itemID)
                     dismiss()
                 } label: {
                     Label("删除待办", systemImage: "trash")
@@ -240,15 +345,20 @@ struct IOSTodoEditSheet: View {
         }
     }
 
-    private func saveChanges() {
+    private func persistDraftChangesIfValid() {
         let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if trimmed != item.title {
-            store.renameTodo(id: item.id, newTitle: trimmed)
-        }
-        if draftReminderDate != item.reminderDate {
-            store.updateReminder(id: item.id, date: draftReminderDate)
-        }
+        store.updateTodo(
+            id: itemID,
+            title: trimmed,
+            reminderDate: draftReminderDate,
+            groupID: draftGroupID
+        )
+    }
+
+    private func saveChanges() {
+        guard canSave else { return }
+        persistDraftChangesIfValid()
         HapticFeedback.perform(.alignment)
         dismiss()
     }

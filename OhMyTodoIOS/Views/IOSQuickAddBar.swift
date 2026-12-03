@@ -7,7 +7,9 @@ struct IOSQuickAddBar: View {
 
     @State private var draftTitle: String = ""
     @State private var draftReminderDate: Date?
+    @State private var draftGroupID: UUID?
     @State private var selectedPresetID: String?
+    @State private var cachedSmartResult: SmartDateParseResult?
     @State private var dismissedSmartPhrase: String?
     @State private var isShowingDatePicker: Bool = false
     @FocusState private var isTitleFocused: Bool
@@ -17,28 +19,12 @@ struct IOSQuickAddBar: View {
         !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var quickPresets: [ReminderPreset] {
-        var seenDates: Set<TimeInterval> = []
-        var unique: [ReminderPreset] = []
-        for preset in TodoSorter.presetDates(now: store.now) {
-            let key = preset.date.timeIntervalSinceReferenceDate
-            if seenDates.insert(key).inserted {
-                unique.append(preset)
-            }
-            if unique.count == 2 {
-                break
-            }
-        }
-        return unique
-    }
-
-    private var smartParseResult: SmartDateParseResult? {
-        guard draftReminderDate == nil else { return nil }
-        guard let result = SmartDateParser.parse(draftTitle, now: store.now) else { return nil }
-        if result.matchedPhrase == dismissedSmartPhrase {
+    private var activeSmartResult: SmartDateParseResult? {
+        guard draftReminderDate == nil, let cachedSmartResult else { return nil }
+        if cachedSmartResult.matchedPhrase == dismissedSmartPhrase {
             return nil
         }
-        return result
+        return cachedSmartResult
     }
 
     private var shouldShowPresetStrip: Bool {
@@ -71,6 +57,7 @@ struct IOSQuickAddBar: View {
                             reminderChip(
                                 symbol: "bell.fill",
                                 text: TodoSorter.formatReminderDate(draftReminderDate, now: store.now),
+                                clearAccessibilityLabel: "清除提醒时间",
                                 onTap: { isShowingDatePicker = true },
                                 onClear: {
                                     withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
@@ -79,13 +66,16 @@ struct IOSQuickAddBar: View {
                                     }
                                 }
                             )
-                        } else if let smart = smartParseResult {
+                        } else if let smart = activeSmartResult {
                             reminderChip(
                                 symbol: "sparkles",
                                 text: TodoSorter.formatReminderDate(smart.reminderDate, now: store.now),
+                                clearAccessibilityLabel: "忽略智能时间识别",
                                 onTap: {
                                     withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                        draftTitle = smart.cleanedTitle
                                         draftReminderDate = smart.reminderDate
+                                        cachedSmartResult = nil
                                         selectedPresetID = nil
                                     }
                                 },
@@ -139,24 +129,54 @@ struct IOSQuickAddBar: View {
                 }
             }
         }
+        .onAppear {
+            draftGroupID = store.defaultNewTodoGroupID
+        }
+        .onChange(of: store.activeGroupFilter) { _, _ in
+            draftGroupID = store.defaultNewTodoGroupID
+        }
+        .onChange(of: store.groups) { _, _ in
+            if let draftGroupID, store.group(for: draftGroupID) == nil {
+                self.draftGroupID = store.defaultNewTodoGroupID
+            }
+        }
         .onChange(of: store.focusQuickAddToken) { _, _ in
             isTitleFocused = true
         }
         .onChange(of: draftTitle) { _, newValue in
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                cachedSmartResult = nil
                 dismissedSmartPhrase = nil
-            } else if let dismissedSmartPhrase,
-                      SmartDateParser.parse(newValue, now: store.now)?.matchedPhrase != dismissedSmartPhrase {
-                self.dismissedSmartPhrase = nil
+            } else {
+                let parsed = SmartDateParser.parse(newValue, now: store.now)
+                cachedSmartResult = parsed
+                if let dismissedSmartPhrase, parsed?.matchedPhrase != dismissedSmartPhrase {
+                    self.dismissedSmartPhrase = nil
+                }
             }
         }
     }
 
     private var presetStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let presets: [ReminderPreset] = {
+            var seenDates: Set<TimeInterval> = []
+            var unique: [ReminderPreset] = []
+            for preset in TodoSorter.presetDates(now: store.now) {
+                let key = preset.date.timeIntervalSinceReferenceDate
+                if seenDates.insert(key).inserted {
+                    unique.append(preset)
+                }
+                if unique.count == 2 {
+                    break
+                }
+            }
+            return unique
+        }()
+
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(quickPresets) { preset in
+                ForEach(presets) { preset in
                     let isSelected = selectedPresetID == preset.id
                     Button {
                         HapticFeedback.perform(.alignment)
@@ -219,6 +239,57 @@ struct IOSQuickAddBar: View {
                 .glassEffectID("preset-custom", in: quickAddNamespace)
                 .glassEffectTransition(.materialize)
 
+                if !store.groups.isEmpty {
+                    let selectedGroup = store.group(for: draftGroupID)
+                    Menu {
+                        Button {
+                            draftGroupID = nil
+                        } label: {
+                            if draftGroupID == nil {
+                                Label("未分组", systemImage: "checkmark")
+                            } else {
+                                Text("未分组")
+                            }
+                        }
+                        Divider()
+                        ForEach(store.groups) { group in
+                            Button {
+                                draftGroupID = group.id
+                            } label: {
+                                if draftGroupID == group.id {
+                                    Label(group.name, systemImage: "checkmark")
+                                } else {
+                                    Text(group.name)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(selectedGroup?.color.color ?? .secondary.opacity(0.6))
+                                .frame(width: 7, height: 7)
+                            Text(selectedGroup?.name ?? "未分组")
+                                .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
+                                .foregroundStyle(selectedGroup?.color.color ?? .primary)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(
+                        selectedGroup != nil
+                            ? .regular.tint((selectedGroup?.color.color ?? settings.accentColor).opacity(0.22)).interactive()
+                            : .regular.interactive(),
+                        in: .capsule
+                    )
+                    .glassEffectID("preset-group", in: quickAddNamespace)
+                    .glassEffectTransition(.materialize)
+                }
+
                 if isTitleFocused {
                     Button {
                         isTitleFocused = false
@@ -233,6 +304,7 @@ struct IOSQuickAddBar: View {
                     .glassEffect(.regular.interactive(), in: .capsule)
                     .glassEffectID("preset-keyboard", in: quickAddNamespace)
                     .glassEffectTransition(.materialize)
+                    .accessibilityLabel("收起键盘")
                 }
             }
             .padding(.vertical, 2)
@@ -242,6 +314,7 @@ struct IOSQuickAddBar: View {
     private func reminderChip(
         symbol: String,
         text: String,
+        clearAccessibilityLabel: String,
         onTap: @escaping () -> Void,
         onClear: @escaping () -> Void
     ) -> some View {
@@ -263,6 +336,7 @@ struct IOSQuickAddBar: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(clearAccessibilityLabel)
         }
         .foregroundStyle(settings.accentColor)
         .padding(.horizontal, 9)
@@ -288,7 +362,7 @@ struct IOSQuickAddBar: View {
             } else {
                 finalReminderDate = manualDate
             }
-        } else if let smart = smartParseResult {
+        } else if let smart = activeSmartResult {
             let freshSmart = SmartDateParser.parse(draftTitle, now: Date()) ?? smart
             finalTitle = freshSmart.cleanedTitle
             finalReminderDate = freshSmart.reminderDate
@@ -298,11 +372,13 @@ struct IOSQuickAddBar: View {
         }
 
         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-            if store.addTodo(title: finalTitle, reminderDate: finalReminderDate) != nil {
+            if store.addTodo(title: finalTitle, reminderDate: finalReminderDate, groupID: draftGroupID) != nil {
                 HapticFeedback.perform(.alignment)
                 draftTitle = ""
                 draftReminderDate = nil
+                draftGroupID = store.defaultNewTodoGroupID
                 selectedPresetID = nil
+                cachedSmartResult = nil
                 dismissedSmartPhrase = nil
             }
         }

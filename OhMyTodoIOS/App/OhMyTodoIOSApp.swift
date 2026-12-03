@@ -14,9 +14,9 @@ struct OhMyTodoIOSApp: App {
             let testDefaults = UserDefaults(suiteName: "com.ohmytodo.ios.testhost") ?? .standard
             _store = State(initialValue: TodoStore(
                 persistence: JSONTodoPersistence(fileURL: tempURL),
-                notificationService: IOSNoOpNotificationService(),
-                dockBadgeService: IOSNoOpBadgeService(),
-                cloudSyncService: IOSNoOpCloudSyncService(),
+                notificationService: NoOpNotificationService(),
+                dockBadgeService: NoOpAppBadgeService(),
+                cloudSyncService: NoOpCloudSyncService(),
                 userDefaults: testDefaults,
                 autoStart: false
             ))
@@ -43,7 +43,7 @@ struct OhMyTodoIOSApp: App {
                     appDelegate.store = store
                 }
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
             guard !RuntimeEnvironment.isRunningTests else { return }
             switch newPhase {
             case .active:
@@ -51,11 +51,7 @@ struct OhMyTodoIOSApp: App {
                 Task {
                     await store.refreshNotificationAuthStatus()
                     if settings.iCloudSyncEnabled {
-                        if !store.isICloudSyncEnabled {
-                            _ = await store.setICloudSyncEnabled(true)
-                        } else {
-                            await store.syncWithCloudNow()
-                        }
+                        await store.syncOrReconnectICloud()
                     }
                 }
             case .background:
@@ -65,28 +61,4 @@ struct OhMyTodoIOSApp: App {
             }
         }
     }
-}
-
-private final class IOSNoOpNotificationService: NotificationServiceProtocol, @unchecked Sendable {
-    @MainActor func configureCategories() {}
-    @MainActor func requestAuthorization() async -> NotificationAuthStatus { .notDetermined }
-    @MainActor func currentAuthorizationStatus() async -> NotificationAuthStatus { .notDetermined }
-    @MainActor func schedule(for item: TodoItem) {}
-    @MainActor func cancel(for id: UUID) {}
-    @MainActor func syncAll(items: [TodoItem]) {}
-    @MainActor func sendTestNotification(delaySeconds: TimeInterval) async -> NotificationTestResult { .scheduled }
-}
-
-private final class IOSNoOpBadgeService: AppBadgeServiceProtocol, @unchecked Sendable {
-    @MainActor func updateBadge(count: Int) {}
-}
-
-private final class IOSNoOpCloudSyncService: CloudSyncServiceProtocol, @unchecked Sendable {
-    var isAvailable: Bool { false }
-    var syncDirectoryURL: URL? { nil }
-    var syncFileURL: URL? { nil }
-    func readRemoteRecords() async throws -> [TodoItem]? { nil }
-    func writeRemoteRecords(_ records: [TodoItem]) async throws {}
-    @MainActor func startMonitoring(onRemoteChange: @escaping @MainActor () -> Void) {}
-    @MainActor func stopMonitoring() {}
 }

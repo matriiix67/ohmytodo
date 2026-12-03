@@ -100,16 +100,28 @@ struct TodoRowView: View {
                         }
                 }
 
+                let activeGroup = (store.activeGroupFilter == .all && store.groupingMode != .byGroup)
+                    ? store.group(for: item.groupID)
+                    : nil
+
                 if item.isCompleted {
-                    completedMetadataRow
-                } else if let reminderDate = item.reminderDate {
-                    Button {
-                        isShowingDatePicker.toggle()
-                    } label: {
-                        reminderPill(for: reminderDate)
+                    completedMetadataRow(group: activeGroup)
+                } else if item.reminderDate != nil || activeGroup != nil {
+                    HStack(spacing: 6) {
+                        if let reminderDate = item.reminderDate {
+                            Button {
+                                isShowingDatePicker.toggle()
+                            } label: {
+                                reminderPill(for: reminderDate)
+                            }
+                            .buttonStyle(.plain)
+                            .help("点击修改或清除提醒时间 (⌘T)")
+                        }
+
+                        if let activeGroup {
+                            TodoGroupBadge(group: activeGroup, settings: settings)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .help("点击修改或清除提醒时间 (⌘T)")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,6 +197,31 @@ struct TodoRowView: View {
             if item.reminderDate != nil {
                 Button("清除提醒时间") {
                     store.updateReminder(id: item.id, date: nil)
+                }
+            }
+            if !store.groups.isEmpty {
+                Menu("移动到分组") {
+                    Button {
+                        store.assignGroup(todoID: item.id, groupID: nil)
+                    } label: {
+                        if store.group(for: item.groupID) == nil {
+                            Label("未分组", systemImage: "checkmark")
+                        } else {
+                            Text("未分组")
+                        }
+                    }
+                    Divider()
+                    ForEach(store.groups) { group in
+                        Button {
+                            store.assignGroup(todoID: item.id, groupID: group.id)
+                        } label: {
+                            if item.groupID == group.id {
+                                Label(group.name, systemImage: "checkmark")
+                            } else {
+                                Text(group.name)
+                            }
+                        }
+                    }
                 }
             }
             Divider()
@@ -285,7 +322,7 @@ struct TodoRowView: View {
     }
 
     @ViewBuilder
-    private var completedMetadataRow: some View {
+    private func completedMetadataRow(group: TodoGroup?) -> some View {
         HStack(spacing: 6) {
             if let completedAt = item.completedAt {
                 Text(TodoSorter.formatCompletedAt(completedAt, now: store.now))
@@ -297,6 +334,9 @@ struct TodoRowView: View {
                     .font(settings.font(size: 11.5, weight: .regular, minSize: 10.5, maxSize: 14))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+            }
+            if let group {
+                TodoGroupBadge(group: group, settings: settings)
             }
         }
     }

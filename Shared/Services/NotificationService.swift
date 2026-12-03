@@ -36,6 +36,10 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     private static let todoPrefix = "todo-"
     private static let logger = Logger(subsystem: "com.ohmytodo.app", category: "Notifications")
 
+    @MainActor private var syncAllTask: Task<Void, Never>?
+    @MainActor private var syncGeneration: UInt64 = 0
+    @MainActor private var overriddenTodoIDs: Set<UUID> = []
+
     private var isBundledApp: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
     }
@@ -103,6 +107,10 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     func schedule(for item: TodoItem) {
         guard isBundledApp else { return }
 
+        if syncAllTask != nil {
+            overriddenTodoIDs.insert(item.id)
+        }
+
         let identifier = notificationIdentifier(for: item.id)
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [identifier])
@@ -122,6 +130,9 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     @MainActor
     func cancel(for id: UUID) {
         guard isBundledApp else { return }
+        if syncAllTask != nil {
+            overriddenTodoIDs.insert(id)
+        }
         let identifier = notificationIdentifier(for: id)
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [identifier])
@@ -133,26 +144,69 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
         guard isBundledApp else { return }
         let snapshot = items
 
-        Task { @MainActor in
-            let center = UNUserNotificationCenter.current()
-            let now = Date()
-            let desiredRequests = snapshot.compactMap { makeRequest(for: $0, now: now) }
-            let desiredIDs = Set(desiredRequests.map(\.identifier))
+        syncAllTask?.cancel()
+        syncGeneration &+= 1
+        let generation = syncGeneration
+        overriddenTodoIDs.removeAll()
 
-            let pending = await center.pendingNotificationRequests()
-            let obsoleteIDs = pending
-                .map(\.identifier)
-                .filter { $0.hasPrefix(Self.todoPrefix) && !desiredIDs.contains($0) }
-
-            if !obsoleteIDs.isEmpty {
-                center.removePendingNotificationRequests(withIdentifiers: obsoleteIDs)
+        syncAllTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.syncGeneration == generation {
+                    self.syncAllTask = nil
+                }
             }
 
-            for request in desiredRequests {
+            let center = UNUserNotificationCenter.current()
+            let now = Date()
+            let activeItemIdentifiers = Set(
+                snapshot.filter { !$0.isCompleted }.map { self.notificationIdentifier(for: $0.id) }
+            )
+
+            let upcomingCandidates = snapshot
+                .filter { !$0.isCompleted && ($0.reminderDate ?? .distantPast) > now }
+                .sorted { ($0.reminderDate ?? .distantFuture) < ($1.reminderDate ?? .distantFuture) }
+            #if os(iOS)
+            let cappedCandidates = Array(upcomingCandidates.prefix(63))
+            #else
+            let cappedCandidates = upcomingCandidates
+            #endif
+
+            let desiredEntries: [(todoID: UUID, request: UNNotificationRequest)] = cappedCandidates.compactMap { item in
+                guard let request = self.makeRequest(for: item, now: now) else { return nil }
+                return (item.id, request)
+            }
+            let desiredIDs = Set(desiredEntries.map(\.request.identifier))
+
+            let pending = await center.pendingNotificationRequests()
+            let delivered = await center.deliveredNotifications()
+            guard !Task.isCancelled, self.syncGeneration == generation else { return }
+
+            let overriddenIdentifiers = Set(self.overriddenTodoIDs.map { self.notificationIdentifier(for: $0) })
+
+            let obsoletePendingIDs = pending
+                .map(\.identifier)
+                .filter { $0.hasPrefix(Self.todoPrefix) && !desiredIDs.contains($0) && !overriddenIdentifiers.contains($0) }
+            if !obsoletePendingIDs.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: obsoletePendingIDs)
+            }
+
+            let obsoleteDeliveredIDs = delivered
+                .map(\.request.identifier)
+                .filter { $0.hasPrefix(Self.todoPrefix) && !activeItemIdentifiers.contains($0) && !overriddenIdentifiers.contains($0) }
+            if !obsoleteDeliveredIDs.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: obsoleteDeliveredIDs)
+            }
+
+            for entry in desiredEntries {
+                guard !Task.isCancelled, self.syncGeneration == generation else { return }
+                if self.overriddenTodoIDs.contains(entry.todoID) {
+                    continue
+                }
                 do {
-                    try await center.add(request)
+                    try await center.add(entry.request)
                 } catch {
-                    Self.logger.error("Failed to sync notification \(request.identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    Self.logger.error("Failed to sync notification \(entry.request.identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 }
             }
         }

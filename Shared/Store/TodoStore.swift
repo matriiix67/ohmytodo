@@ -1,22 +1,50 @@
 #if os(macOS)
 import AppKit
-#elseif os(iOS)
-import UIKit
 #endif
 import Foundation
 import Observation
 import os
+
+/// A rendered group section containing active items belonging to a group or ungrouped.
+struct TodoGroupSection: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let color: TodoGroupColor?
+    let groupID: UUID?
+    let items: [TodoItem]
+}
+
+/// A rendered time-tier section containing active items grouped by urgency relative to `now`.
+struct TodoTimeTierSection: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let items: [TodoItem]
+}
 
 /// Central observable state store coordinating persistence, notifications, iCloud sync, and app icon badge updates.
 @MainActor
 @Observable
 final class TodoStore {
     private static let badgeModeDefaultsKey = "OhMyTodo.badgeCountMode"
+    private static let groupingModeDefaultsKey = "OhMyTodo.groupingMode"
     private nonisolated static let logger = Logger(subsystem: "com.ohmytodo.app", category: "TodoStore")
 
     @ObservationIgnored private var allRecords: [TodoItem] = []
+    @ObservationIgnored private var allGroupRecords: [TodoGroup] = []
 
     // MARK: - Single-Pass Cached Derived State
+
+    private(set) var groups: [TodoGroup] = []
+    private(set) var groupsByID: [UUID: TodoGroup] = [:]
+    private(set) var groupActiveCounts: [UUID: Int] = [:]
+    private(set) var ungroupedActiveCount: Int = 0
+    private(set) var cachedTodayEnd: Date = TodoSorter.endOfDay(for: Date())
+    private(set) var headerDateText: String = TodoSorter.formatHeaderDate(Date())
+
+    private(set) var displayedActiveItems: [TodoItem] = []
+    private(set) var displayedCompletedItems: [TodoItem] = []
+    private(set) var displayedTimeTiers: [TodoTimeTierSection] = []
+    private(set) var displayedGroupSections: [TodoGroupSection] = []
 
     private(set) var items: [TodoItem] = []
     private(set) var sortedItems: [TodoItem] = []
@@ -44,11 +72,38 @@ final class TodoStore {
             updateDockBadge()
         }
     }
+    var groupingMode: TodoGroupingMode {
+        didSet {
+            userDefaults.set(groupingMode.rawValue, forKey: Self.groupingModeDefaultsKey)
+            if oldValue != groupingMode {
+                recomputeFilteredViews()
+            }
+        }
+    }
     var now: Date = Date()
     var notificationAuthStatus: NotificationAuthStatus = .notDetermined
     var selectedTodoID: UUID?
-    var activeFilter: TodoFilter = .all
-    var searchQuery: String = ""
+    var activeFilter: TodoFilter = .all {
+        didSet {
+            if oldValue != activeFilter {
+                recomputeFilteredViews()
+            }
+        }
+    }
+    var activeGroupFilter: TodoGroupFilter = .all {
+        didSet {
+            if oldValue != activeGroupFilter {
+                recomputeFilteredViews()
+            }
+        }
+    }
+    var searchQuery: String = "" {
+        didSet {
+            if oldValue != searchQuery {
+                recomputeFilteredViews()
+            }
+        }
+    }
     var isSearchVisible: Bool = false
 
     var focusQuickAddToken: Int = 0
@@ -79,6 +134,10 @@ final class TodoStore {
     @ObservationIgnored private var recentlyDeletedIDs: [UUID] = []
     @ObservationIgnored private var isSyncInProgress: Bool = false
     @ObservationIgnored private var pendingResyncRequested: Bool = false
+    @ObservationIgnored private var desiredICloudSyncEnabled: Bool = false
+    @ObservationIgnored private var iCloudEnableGeneration: UInt64 = 0
+    @ObservationIgnored private var enableICloudTask: Task<Bool, Never>?
+    @ObservationIgnored private var lastTimestampMs: Int64 = 0
 
     init(
         persistence: TodoPersistenceProtocol = JSONTodoPersistence(),
@@ -103,11 +162,21 @@ final class TodoStore {
             self.badgeMode = .todayAndOverdue
         }
 
+        if let raw = userDefaults.string(forKey: Self.groupingModeDefaultsKey),
+           let savedGrouping = TodoGroupingMode(rawValue: raw) {
+            self.groupingMode = savedGrouping
+        } else {
+            self.groupingMode = .byTime
+        }
+
         do {
-            self.allRecords = try persistence.load()
+            let snapshot = try persistence.loadSnapshot()
+            self.allRecords = snapshot.items
+            self.allGroupRecords = snapshot.groups
         } catch {
             Self.logger.error("Failed loading local todos: \(error.localizedDescription, privacy: .public)")
             self.allRecords = []
+            self.allGroupRecords = []
         }
 
         recomputeDerivedState()
@@ -119,12 +188,13 @@ final class TodoStore {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 var status = await self.notificationService.currentAuthorizationStatus()
-                if status == .notDetermined {
+                if status == .notDetermined && self.datedActiveCount > 0 {
                     status = await self.notificationService.requestAuthorization()
                 }
                 self.notificationAuthStatus = status
                 if status == .authorized {
-                    self.notificationService.syncAll(items: self.items)
+                    self.notificationService.syncAll(items: self.sortedItems)
+                    self.updateDockBadge()
                 }
             }
         }
@@ -137,33 +207,136 @@ final class TodoStore {
         activeTask?.cancel()
         undoDismissTask?.cancel()
         cloudPushTask?.cancel()
+        enableICloudTask?.cancel()
     }
 
     var iCloudSyncDirectoryURL: URL? {
         cloudSyncService.syncDirectoryURL
     }
 
-    // MARK: - Filtered Views & Selection Navigation
+    // MARK: - Group Helpers & Filtered Views
 
-    func filteredActiveItems() -> [TodoItem] {
-        let base: [TodoItem] = switch activeFilter {
+    func group(for id: UUID?) -> TodoGroup? {
+        guard let id else { return nil }
+        return groupsByID[id]
+    }
+
+    var defaultNewTodoGroupID: UUID? {
+        if case .group(let id) = activeGroupFilter {
+            return group(for: id)?.id
+        }
+        return nil
+    }
+
+    func activeCount(for filter: TodoGroupFilter) -> Int {
+        switch filter {
         case .all:
-            activeItems
-        case .today:
-            overdueItems + todayItems
-        case .scheduled:
-            overdueItems + todayItems + upcomingItems
+            return activeCount
+        case .ungrouped:
+            return ungroupedActiveCount
+        case .group(let id):
+            return groupActiveCounts[id] ?? 0
+        }
+    }
+
+    func groupedActiveSections(from sourceItems: [TodoItem]) -> [TodoGroupSection] {
+        var itemsByGroupID: [UUID: [TodoItem]] = [:]
+        var ungrouped: [TodoItem] = []
+
+        for item in sourceItems {
+            if let validGroup = group(for: item.groupID) {
+                itemsByGroupID[validGroup.id, default: []].append(item)
+            } else {
+                ungrouped.append(item)
+            }
         }
 
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return base }
-        return base.filter { $0.title.localizedCaseInsensitiveContains(trimmed) }
+        var sections: [TodoGroupSection] = []
+        for group in groups {
+            if let groupItems = itemsByGroupID[group.id], !groupItems.isEmpty {
+                sections.append(
+                    TodoGroupSection(
+                        id: "group-\(group.id.uuidString)",
+                        title: group.name,
+                        color: group.color,
+                        groupID: group.id,
+                        items: groupItems
+                    )
+                )
+            }
+        }
+
+        if !ungrouped.isEmpty {
+            sections.append(
+                TodoGroupSection(
+                    id: "group-ungrouped",
+                    title: "未分组",
+                    color: nil,
+                    groupID: nil,
+                    items: ungrouped
+                )
+            )
+        }
+
+        return sections
+    }
+
+    func timeTierSections(from sourceItems: [TodoItem]) -> [TodoTimeTierSection] {
+        let currentNow = now
+        let todayEnd = cachedTodayEnd
+
+        var overdue: [TodoItem] = []
+        var today: [TodoItem] = []
+        var upcoming: [TodoItem] = []
+        var undated: [TodoItem] = []
+
+        for item in sourceItems where !item.isCompleted {
+            if let reminderDate = item.reminderDate {
+                if reminderDate <= currentNow {
+                    overdue.append(item)
+                } else if reminderDate <= todayEnd {
+                    today.append(item)
+                } else {
+                    upcoming.append(item)
+                }
+            } else {
+                undated.append(item)
+            }
+        }
+
+        var sections: [TodoTimeTierSection] = []
+        if !overdue.isEmpty {
+            sections.append(TodoTimeTierSection(id: "overdue", title: "已逾期", items: overdue))
+        }
+        if !today.isEmpty {
+            sections.append(TodoTimeTierSection(id: "today", title: "今天", items: today))
+        }
+        if !upcoming.isEmpty {
+            sections.append(TodoTimeTierSection(id: "upcoming", title: "即将到来", items: upcoming))
+        }
+        if !undated.isEmpty {
+            sections.append(TodoTimeTierSection(id: "undated", title: "待安排", items: undated))
+        }
+        return sections
+    }
+
+    private func matchesActiveGroupFilter(_ item: TodoItem) -> Bool {
+        switch activeGroupFilter {
+        case .all:
+            return true
+        case .ungrouped:
+            return group(for: item.groupID) == nil
+        case .group(let id):
+            return item.groupID == id
+        }
+    }
+
+    func filteredActiveItems() -> [TodoItem] {
+        displayedActiveItems
     }
 
     func filteredCompletedItems() -> [TodoItem] {
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return completedSectionItems }
-        return completedSectionItems.filter { $0.title.localizedCaseInsensitiveContains(trimmed) }
+        displayedCompletedItems
     }
 
     func selectAdjacentTodo(delta: Int, includeCompleted: Bool) {
@@ -184,18 +357,28 @@ final class TodoStore {
 
     // MARK: - Mutations
 
+    /// Returns a strictly monotonic millisecond-quantized timestamp matching JSON ISO-8601 persistence precision.
+    private func nextSyncTimestamp() -> Date {
+        let nowMs = Int64(floor(Date().timeIntervalSince1970 * 1000.0))
+        let nextMs = max(nowMs, lastTimestampMs + 1)
+        lastTimestampMs = nextMs
+        return Date(timeIntervalSince1970: Double(nextMs) / 1000.0)
+    }
+
     @discardableResult
-    func addTodo(title: String, reminderDate: Date? = nil) -> TodoItem? {
+    func addTodo(title: String, reminderDate: Date? = nil, groupID: UUID? = nil) -> TodoItem? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        let current = Date()
+        let current = nextSyncTimestamp()
         now = current
+        let resolvedGroupID = group(for: groupID)?.id
 
         let item = TodoItem(
             title: trimmed,
             isCompleted: false,
             reminderDate: reminderDate,
+            groupID: resolvedGroupID,
             createdAt: current,
             completedAt: nil,
             updatedAt: current,
@@ -203,6 +386,31 @@ final class TodoStore {
         )
         allRecords.append(item)
         selectedTodoID = item.id
+
+        let todayEnd = TodoSorter.endOfDay(for: current)
+        let matchesTimeFilter: Bool = switch activeFilter {
+        case .all:
+            true
+        case .today:
+            reminderDate.map { $0 <= todayEnd } ?? false
+        case .scheduled:
+            reminderDate != nil
+        }
+        if !matchesTimeFilter {
+            activeFilter = .all
+        }
+
+        let matchesGroupFilter: Bool = switch activeGroupFilter {
+        case .all:
+            true
+        case .ungrouped:
+            resolvedGroupID == nil
+        case .group(let activeGroupID):
+            resolvedGroupID == activeGroupID
+        }
+        if !matchesGroupFilter {
+            activeGroupFilter = .all
+        }
 
         persistAndUpdateBadge()
 
@@ -216,9 +424,72 @@ final class TodoStore {
         return item
     }
 
+    @discardableResult
+    func addGroup(name: String, color: TodoGroupColor = .blue) -> TodoGroup? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let current = nextSyncTimestamp()
+        let nextOrder = (groups.map(\.sortOrder).max() ?? -1) + 1
+        let group = TodoGroup(
+            name: trimmed,
+            color: color,
+            sortOrder: nextOrder,
+            createdAt: current,
+            updatedAt: current,
+            deletedAt: nil
+        )
+        allGroupRecords.append(group)
+        persistAndUpdateBadge()
+        return group
+    }
+
+    func updateGroup(id: UUID, name: String, color: TodoGroupColor) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = allGroupRecords.firstIndex(where: { $0.id == id && !$0.isDeleted })
+        else {
+            return
+        }
+
+        allGroupRecords[index].name = trimmed
+        allGroupRecords[index].color = color
+        allGroupRecords[index].updatedAt = nextSyncTimestamp()
+        persistAndUpdateBadge()
+    }
+
+    func deleteGroup(id: UUID) {
+        guard let index = allGroupRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
+        let current = nextSyncTimestamp()
+
+        allGroupRecords[index].deletedAt = current
+        allGroupRecords[index].updatedAt = current
+
+        for recordIndex in allRecords.indices where !allRecords[recordIndex].isDeleted && allRecords[recordIndex].groupID == id {
+            allRecords[recordIndex].groupID = nil
+            allRecords[recordIndex].updatedAt = current
+        }
+
+        if activeGroupFilter == .group(id) {
+            activeGroupFilter = .all
+        }
+
+        persistAndUpdateBadge()
+    }
+
+    func assignGroup(todoID: UUID, groupID: UUID?) {
+        guard let index = allRecords.firstIndex(where: { $0.id == todoID && !$0.isDeleted }) else { return }
+        let resolvedGroupID = group(for: groupID)?.id
+        guard allRecords[index].groupID != resolvedGroupID else { return }
+
+        allRecords[index].groupID = resolvedGroupID
+        allRecords[index].updatedAt = nextSyncTimestamp()
+        persistAndUpdateBadge()
+    }
+
     func toggleCompletion(id: UUID) {
         guard let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
-        let current = Date()
+        let current = nextSyncTimestamp()
         now = current
 
         allRecords[index].isCompleted.toggle()
@@ -237,7 +508,7 @@ final class TodoStore {
     func markCompleted(id: UUID) {
         guard let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
         guard !allRecords[index].isCompleted else { return }
-        let current = Date()
+        let current = nextSyncTimestamp()
         now = current
 
         allRecords[index].isCompleted = true
@@ -257,7 +528,7 @@ final class TodoStore {
         }
 
         allRecords[index].title = trimmed
-        allRecords[index].updatedAt = Date()
+        allRecords[index].updatedAt = nextSyncTimestamp()
         persistAndUpdateBadge()
         if !allRecords[index].isCompleted && allRecords[index].reminderDate != nil {
             notificationService.schedule(for: allRecords[index])
@@ -266,7 +537,7 @@ final class TodoStore {
 
     func updateReminder(id: UUID, date: Date?) {
         guard let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
-        let current = Date()
+        let current = nextSyncTimestamp()
         now = current
 
         allRecords[index].reminderDate = date
@@ -283,9 +554,45 @@ final class TodoStore {
         persistAndUpdateBadge()
     }
 
+    func updateTodo(id: UUID, title: String, reminderDate: Date?, groupID: UUID?) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted })
+        else {
+            return
+        }
+
+        let resolvedGroupID = group(for: groupID)?.id
+        let existing = allRecords[index]
+        guard existing.title != trimmed
+            || existing.reminderDate != reminderDate
+            || existing.groupID != resolvedGroupID
+        else {
+            return
+        }
+
+        let current = nextSyncTimestamp()
+        now = current
+        allRecords[index].title = trimmed
+        allRecords[index].reminderDate = reminderDate
+        allRecords[index].groupID = resolvedGroupID
+        allRecords[index].updatedAt = current
+
+        if reminderDate != nil, !allRecords[index].isCompleted {
+            notificationService.schedule(for: allRecords[index])
+            if notificationAuthStatus == .notDetermined {
+                requestAuthAndResync()
+            }
+        } else {
+            notificationService.cancel(for: id)
+        }
+
+        persistAndUpdateBadge()
+    }
+
     func snooze(id: UUID, minutes: Int = 10) {
         guard let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
-        let current = Date()
+        let current = nextSyncTimestamp()
         now = current
 
         let nextDate = TodoSorter.snoozedDate(
@@ -304,7 +611,7 @@ final class TodoStore {
 
     func deleteTodo(id: UUID) {
         guard let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
-        let current = Date()
+        let current = nextSyncTimestamp()
         let title = allRecords[index].title
 
         allRecords[index].deletedAt = current
@@ -324,7 +631,7 @@ final class TodoStore {
         }
         guard !completedIndices.isEmpty else { return }
 
-        let current = Date()
+        let current = nextSyncTimestamp()
         var deletedIDs: [UUID] = []
         for index in completedIndices {
             let id = allRecords[index].id
@@ -344,7 +651,7 @@ final class TodoStore {
     func undoLastDeletion() {
         guard !recentlyDeletedIDs.isEmpty else { return }
         let restoreIDs = Set(recentlyDeletedIDs)
-        let current = Date()
+        let current = nextSyncTimestamp()
 
         for index in allRecords.indices where restoreIDs.contains(allRecords[index].id) {
             allRecords[index].deletedAt = nil
@@ -410,7 +717,8 @@ final class TodoStore {
         let current = await notificationService.currentAuthorizationStatus()
         notificationAuthStatus = current
         if previous != .authorized && current == .authorized {
-            notificationService.syncAll(items: items)
+            notificationService.syncAll(items: sortedItems)
+            updateDockBadge()
         }
     }
 
@@ -418,7 +726,8 @@ final class TodoStore {
         let status = await notificationService.requestAuthorization()
         notificationAuthStatus = status
         if status == .authorized {
-            notificationService.syncAll(items: items)
+            notificationService.syncAll(items: sortedItems)
+            updateDockBadge()
         }
     }
 
@@ -431,24 +740,77 @@ final class TodoStore {
     // MARK: - iCloud Sync
 
     @discardableResult
-    func setICloudSyncEnabled(_ enabled: Bool) async -> Bool {
-        if enabled {
-            let available = await cloudSyncService.resolveAvailability()
-            guard available else {
-                isICloudSyncEnabled = false
-                syncState = .unavailable("未检测到 iCloud 容器，请确认设备已登录 Apple 账号并开启 iCloud 云盘")
-                return false
-            }
-
-            isICloudSyncEnabled = true
-            cloudSyncService.startMonitoring { [weak self] in
-                Task { @MainActor [weak self] in
-                    await self?.syncWithCloudNow()
-                }
-            }
+    func syncOrReconnectICloud() async -> Bool {
+        if isICloudSyncEnabled {
             await syncWithCloudNow()
             return true
+        }
+        return await setICloudSyncEnabled(true)
+    }
+
+    @discardableResult
+    func setICloudSyncEnabled(_ enabled: Bool) async -> Bool {
+        if enabled {
+            if isICloudSyncEnabled {
+                return true
+            }
+            if let existingTask = enableICloudTask {
+                return await existingTask.value
+            }
+
+            iCloudEnableGeneration &+= 1
+            let generation = iCloudEnableGeneration
+            desiredICloudSyncEnabled = true
+
+            let task = Task<Bool, Never> { @MainActor [weak self] in
+                guard let self else { return false }
+                defer {
+                    if self.iCloudEnableGeneration == generation {
+                        self.enableICloudTask = nil
+                    }
+                }
+
+                self.syncState = .syncing
+                let available = await self.cloudSyncService.resolveAvailability()
+                guard !Task.isCancelled,
+                      self.desiredICloudSyncEnabled,
+                      self.iCloudEnableGeneration == generation
+                else {
+                    return false
+                }
+
+                guard available else {
+                    self.isICloudSyncEnabled = false
+                    self.syncState = .unavailable("未检测到 iCloud 容器，请确认设备已登录 Apple 账号并开启 iCloud 云盘")
+                    return false
+                }
+
+                self.isICloudSyncEnabled = true
+                self.cloudSyncService.startMonitoring { [weak self] in
+                    Task { @MainActor [weak self] in
+                        await self?.syncWithCloudNow()
+                    }
+                }
+
+                await self.cloudSyncService.waitForInitialDiscovery(timeoutSeconds: 2.0)
+                guard !Task.isCancelled,
+                      self.isICloudSyncEnabled,
+                      self.iCloudEnableGeneration == generation
+                else {
+                    return false
+                }
+
+                await self.syncWithCloudNow()
+                return self.isICloudSyncEnabled && self.iCloudEnableGeneration == generation
+            }
+
+            enableICloudTask = task
+            return await task.value
         } else {
+            iCloudEnableGeneration &+= 1
+            desiredICloudSyncEnabled = false
+            enableICloudTask?.cancel()
+            enableICloudTask = nil
             cloudPushTask?.cancel()
             cloudPushTask = nil
             pendingResyncRequested = false
@@ -467,6 +829,7 @@ final class TodoStore {
             return
         }
 
+        let generation = iCloudEnableGeneration
         isSyncInProgress = true
         defer {
             isSyncInProgress = false
@@ -474,43 +837,53 @@ final class TodoStore {
         }
 
         repeat {
+            guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
             pendingResyncRequested = false
             syncState = .syncing
 
             do {
-                let remote = try await cloudSyncService.readRemoteRecords()
+                let remoteSnapshot = try await cloudSyncService.readRemoteSnapshot()
+                guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
+
                 let current = Date()
-                let merged = TodoSyncMerger.merge(
-                    local: allRecords,
-                    remote: remote ?? [],
+                let localSnapshot = TodoDataSnapshot(version: 2, items: allRecords, groups: allGroupRecords)
+                let merged = TodoSyncMerger.mergeSnapshot(
+                    local: localSnapshot,
+                    remote: remoteSnapshot ?? TodoDataSnapshot(version: 2, items: [], groups: []),
                     now: current
                 )
 
-                let localNormalized = TodoSyncMerger.normalizedForComparison(allRecords)
-                if localNormalized != merged {
-                    allRecords = merged
+                if !TodoSyncMerger.snapshotsEquivalent(localSnapshot, merged) {
+                    allRecords = merged.items
+                    allGroupRecords = merged.groups
                     recomputeDerivedState()
                     saveLocalRecords()
-                    notificationService.syncAll(items: items)
+                    notificationService.syncAll(items: sortedItems)
                     updateDockBadge()
                 }
 
                 let remoteNeedsWrite: Bool
-                if let remote {
-                    remoteNeedsWrite = TodoSyncMerger.normalizedForComparison(remote) != merged
+                if let remoteSnapshot {
+                    remoteNeedsWrite = !TodoSyncMerger.snapshotsEquivalent(remoteSnapshot, merged)
+                        || cloudSyncService.hasUnresolvedRemoteConflicts
                 } else {
-                    remoteNeedsWrite = true
+                    // Avoid seeding an empty file before a new device discovers/downloads existing cloud records.
+                    remoteNeedsWrite = !merged.items.isEmpty || !merged.groups.isEmpty
                 }
 
                 if remoteNeedsWrite {
-                    try await cloudSyncService.writeRemoteRecords(merged)
-                    if TodoSyncMerger.normalizedForComparison(allRecords) != merged {
+                    try await cloudSyncService.writeRemoteSnapshot(merged)
+                    guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
+                    let currentSnapshot = TodoDataSnapshot(version: 2, items: allRecords, groups: allGroupRecords)
+                    if !TodoSyncMerger.snapshotsEquivalent(currentSnapshot, merged) {
                         pendingResyncRequested = true
                     }
                 }
 
+                guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
                 syncState = .synced(Date())
             } catch {
+                guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
                 if Self.isPermissionError(error) {
                     syncState = .error("无权访问 iCloud 容器，请在系统设置中确认已允许 OhMyTodo 使用 iCloud 云盘")
                 } else {
@@ -518,7 +891,7 @@ final class TodoStore {
                 }
                 pendingResyncRequested = false
             }
-        } while pendingResyncRequested && isICloudSyncEnabled
+        } while pendingResyncRequested && isICloudSyncEnabled && iCloudEnableGeneration == generation
     }
 
     // MARK: - Clock & Lifecycle
@@ -564,24 +937,6 @@ final class TodoStore {
                 }
             }
         }
-        #elseif os(iOS)
-        wakeTask = Task { @MainActor [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: UIApplication.didEnterBackgroundNotification) {
-                guard !Task.isCancelled else { break }
-                self?.flushPendingSave()
-            }
-        }
-
-        activeTask = Task { @MainActor [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
-                guard !Task.isCancelled else { break }
-                self?.refreshNow()
-                await self?.refreshNotificationAuthStatus()
-                if self?.isICloudSyncEnabled == true {
-                    await self?.syncWithCloudNow()
-                }
-            }
-        }
         #endif
     }
 
@@ -592,6 +947,30 @@ final class TodoStore {
         let calendar = Calendar.current
         let todayEnd = TodoSorter.endOfDay(for: currentNow, calendar: calendar)
 
+        let liveGroups = allGroupRecords
+            .filter { !$0.isDeleted }
+            .sorted { lhs, rhs in
+                if lhs.sortOrder != rhs.sortOrder {
+                    return lhs.sortOrder < rhs.sortOrder
+                }
+                if lhs.createdAt != rhs.createdAt {
+                    return lhs.createdAt < rhs.createdAt
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+
+        let nextGroupsByID = Dictionary(uniqueKeysWithValues: liveGroups.map { ($0.id, $0) })
+        if groups != liveGroups {
+            groups = liveGroups
+        }
+        if groupsByID != nextGroupsByID {
+            groupsByID = nextGroupsByID
+        }
+        if case .group(let activeID) = activeGroupFilter,
+           nextGroupsByID[activeID] == nil {
+            activeGroupFilter = .all
+        }
+
         let liveItems = allRecords.filter { !$0.isDeleted }
         let sorted = TodoSorter.sort(liveItems, now: currentNow, calendar: calendar)
 
@@ -601,6 +980,8 @@ final class TodoStore {
         var nextToday: [TodoItem] = []
         var nextUpcoming: [TodoItem] = []
         var nextUndated: [TodoItem] = []
+        var nextGroupCounts: [UUID: Int] = [:]
+        var nextUngroupedCount = 0
         var nextDatedActive = 0
         var nextCompletedToday = 0
 
@@ -613,6 +994,11 @@ final class TodoStore {
                 }
             } else {
                 nextActive.append(item)
+                if let groupID = item.groupID, nextGroupsByID[groupID] != nil {
+                    nextGroupCounts[groupID, default: 0] += 1
+                } else {
+                    nextUngroupedCount += 1
+                }
                 if let reminderDate = item.reminderDate {
                     nextDatedActive += 1
                     if reminderDate <= currentNow {
@@ -635,7 +1021,10 @@ final class TodoStore {
         case .allDated:
             nextDatedActive
         }
+        let nextHeaderDateText = TodoSorter.formatHeaderDate(currentNow, calendar: calendar)
 
+        if cachedTodayEnd != todayEnd { cachedTodayEnd = todayEnd }
+        if headerDateText != nextHeaderDateText { headerDateText = nextHeaderDateText }
         if items != liveItems { items = liveItems }
         if sortedItems != sorted { sortedItems = sorted }
         if activeItems != nextActive { activeItems = nextActive }
@@ -644,6 +1033,8 @@ final class TodoStore {
         if todayItems != nextToday { todayItems = nextToday }
         if upcomingItems != nextUpcoming { upcomingItems = nextUpcoming }
         if undatedItems != nextUndated { undatedItems = nextUndated }
+        if groupActiveCounts != nextGroupCounts { groupActiveCounts = nextGroupCounts }
+        if ungroupedActiveCount != nextUngroupedCount { ungroupedActiveCount = nextUngroupedCount }
 
         if activeCount != nextActive.count { activeCount = nextActive.count }
         if overdueCount != nextOverdue.count { overdueCount = nextOverdue.count }
@@ -652,6 +1043,68 @@ final class TodoStore {
         if completedCount != nextCompleted.count { completedCount = nextCompleted.count }
         if completedTodayCount != nextCompletedToday { completedTodayCount = nextCompletedToday }
         if badgeCount != nextBadgeCount { badgeCount = nextBadgeCount }
+
+        recomputeFilteredViews()
+    }
+
+    private func recomputeFilteredViews() {
+        let base: [TodoItem] = switch activeFilter {
+        case .all:
+            activeItems
+        case .today:
+            overdueItems + todayItems
+        case .scheduled:
+            overdueItems + todayItems + upcomingItems
+        }
+
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let nextActive: [TodoItem]
+        if activeGroupFilter == .all && trimmed.isEmpty {
+            nextActive = base
+        } else {
+            nextActive = base.filter { item in
+                (activeGroupFilter == .all || matchesActiveGroupFilter(item))
+                    && (trimmed.isEmpty || item.title.localizedCaseInsensitiveContains(trimmed))
+            }
+        }
+
+        let currentNow = now
+        let todayEnd = cachedTodayEnd
+        let calendar = Calendar.current
+
+        let completedBase: [TodoItem] = switch activeFilter {
+        case .all:
+            completedSectionItems
+        case .today:
+            completedSectionItems.filter { item in
+                let completedToday = item.completedAt.map { calendar.isDate($0, inSameDayAs: currentNow) } ?? false
+                let dueTodayOrOverdue = item.reminderDate.map { $0 <= todayEnd } ?? false
+                return completedToday || dueTodayOrOverdue
+            }
+        case .scheduled:
+            completedSectionItems.filter { $0.reminderDate != nil }
+        }
+
+        let nextCompleted: [TodoItem]
+        if activeGroupFilter == .all && trimmed.isEmpty {
+            nextCompleted = completedBase
+        } else {
+            nextCompleted = completedBase.filter { item in
+                (activeGroupFilter == .all || matchesActiveGroupFilter(item))
+                    && (trimmed.isEmpty || item.title.localizedCaseInsensitiveContains(trimmed))
+            }
+        }
+
+        let nextTimeTiers = timeTierSections(from: nextActive)
+        let nextGroupSections = (groupingMode == .byGroup && activeGroupFilter == .all && !nextActive.isEmpty)
+            ? groupedActiveSections(from: nextActive)
+            : []
+
+        if displayedActiveItems != nextActive { displayedActiveItems = nextActive }
+        if displayedCompletedItems != nextCompleted { displayedCompletedItems = nextCompleted }
+        if displayedTimeTiers != nextTimeTiers { displayedTimeTiers = nextTimeTiers }
+        if displayedGroupSections != nextGroupSections { displayedGroupSections = nextGroupSections }
     }
 
     private func recordDeletedIDs(_ ids: [UUID], message: String) {
@@ -675,11 +1128,11 @@ final class TodoStore {
 
     private func saveLocalRecords(immediate: Bool = false) {
         let persistence = self.persistence
-        let snapshot = self.allRecords
+        let snapshot = TodoDataSnapshot(version: 2, items: self.allRecords, groups: self.allGroupRecords)
 
         if !persistAsync {
             do {
-                try persistence.save(snapshot)
+                try persistence.saveSnapshot(snapshot)
             } catch {
                 Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
             }
@@ -689,7 +1142,7 @@ final class TodoStore {
         if immediate {
             persistenceQueue.sync {
                 do {
-                    try persistence.save(snapshot)
+                    try persistence.saveSnapshot(snapshot)
                 } catch {
                     Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
                 }
@@ -699,7 +1152,7 @@ final class TodoStore {
 
         persistenceQueue.async {
             do {
-                try persistence.save(snapshot)
+                try persistence.saveSnapshot(snapshot)
             } catch {
                 Self.logger.error("Failed saving local todos: \(error.localizedDescription, privacy: .public)")
             }

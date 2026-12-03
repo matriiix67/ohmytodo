@@ -7,6 +7,7 @@ struct QuickAddBar: View {
 
     @State private var draftTitle: String = ""
     @State private var draftReminderDate: Date?
+    @State private var draftGroupID: UUID?
     @State private var selectedPresetID: String?
     @State private var dismissedSmartPhrase: String?
     @State private var isShowingDatePicker: Bool = false
@@ -226,6 +227,52 @@ struct QuickAddBar: View {
                                 isTitleFocused = true
                             }
                         }
+
+                        if !store.groups.isEmpty {
+                            let selectedGroup = store.group(for: draftGroupID)
+                            Menu {
+                                Button {
+                                    draftGroupID = nil
+                                } label: {
+                                    Label("未分组", systemImage: draftGroupID == nil ? "checkmark" : "tray")
+                                }
+                                Divider()
+                                ForEach(store.groups) { group in
+                                    Button {
+                                        draftGroupID = group.id
+                                    } label: {
+                                        if draftGroupID == group.id {
+                                            Label(group.name, systemImage: "checkmark")
+                                        } else {
+                                            Text(group.name)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(selectedGroup?.color.color ?? .secondary.opacity(0.6))
+                                        .frame(width: 7, height: 7)
+                                    Text(selectedGroup?.name ?? "未分组")
+                                        .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
+                                        .foregroundStyle(selectedGroup?.color.color ?? .secondary)
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .buttonStyle(.plain)
+                            .glassEffect(
+                                selectedGroup != nil
+                                    ? .regular.tint((selectedGroup?.color.color ?? settings.accentColor).opacity(0.20)).interactive()
+                                    : .regular.interactive(),
+                                in: .capsule
+                            )
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -233,6 +280,15 @@ struct QuickAddBar: View {
         }
         .onAppear {
             isTitleFocused = true
+            draftGroupID = store.defaultNewTodoGroupID
+        }
+        .onChange(of: store.activeGroupFilter) { _, _ in
+            draftGroupID = store.defaultNewTodoGroupID
+        }
+        .onChange(of: store.groups) { _, _ in
+            if let draftGroupID, store.group(for: draftGroupID) == nil {
+                self.draftGroupID = store.defaultNewTodoGroupID
+            }
         }
         .onChange(of: store.focusQuickAddToken) { _, _ in
             isTitleFocused = true
@@ -272,10 +328,11 @@ struct QuickAddBar: View {
         }
 
         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-            if store.addTodo(title: finalTitle, reminderDate: finalReminderDate) != nil {
+            if store.addTodo(title: finalTitle, reminderDate: finalReminderDate, groupID: draftGroupID) != nil {
                 HapticFeedback.perform(.alignment)
                 draftTitle = ""
                 draftReminderDate = nil
+                draftGroupID = store.defaultNewTodoGroupID
                 selectedPresetID = nil
                 dismissedSmartPhrase = nil
             }

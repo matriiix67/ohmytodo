@@ -65,6 +65,26 @@ final class SmartDateParserTests: XCTestCase {
         let tomorrowDefault = SmartDateParser.parse("明天 提交报销", now: now, calendar: calendar)
         XCTAssertEqual(tomorrowDefault?.cleanedTitle, "提交报销")
         XCTAssertEqual(tomorrowDefault?.reminderDate, makeDate(2026, 12, 3, 9, 0))
+
+        let tonightEight = SmartDateParser.parse("今晚 8点 复盘", now: now, calendar: calendar)
+        XCTAssertEqual(tonightEight?.cleanedTitle, "复盘")
+        XCTAssertEqual(tonightEight?.reminderDate, makeDate(2026, 12, 2, 20, 0))
+
+        let todayEvening = SmartDateParser.parse("今天晚上 7:30 吃饭", now: now, calendar: calendar)
+        XCTAssertEqual(todayEvening?.cleanedTitle, "吃饭")
+        XCTAssertEqual(todayEvening?.reminderDate, makeDate(2026, 12, 2, 19, 30))
+
+        let tomorrowNightHalf = SmartDateParser.parse("明晚 9点半 健身", now: now, calendar: calendar)
+        XCTAssertEqual(tomorrowNightHalf?.cleanedTitle, "健身")
+        XCTAssertEqual(tomorrowNightHalf?.reminderDate, makeDate(2026, 12, 3, 21, 30))
+
+        let tomorrowEveningTen = SmartDateParser.parse("明天晚上 10点 读书", now: now, calendar: calendar)
+        XCTAssertEqual(tomorrowEveningTen?.cleanedTitle, "读书")
+        XCTAssertEqual(tomorrowEveningTen?.reminderDate, makeDate(2026, 12, 3, 22, 0))
+
+        let tomorrowEarlyMidnight = SmartDateParser.parse("明早 12点 出发", now: now, calendar: calendar)
+        XCTAssertEqual(tomorrowEarlyMidnight?.cleanedTitle, "出发")
+        XCTAssertEqual(tomorrowEarlyMidnight?.reminderDate, makeDate(2026, 12, 3, 0, 0))
     }
 
     func testStandaloneClockRollsOverIfPassedToday() {

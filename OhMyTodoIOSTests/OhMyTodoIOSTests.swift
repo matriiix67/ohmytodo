@@ -129,11 +129,83 @@ final class OhMyTodoIOSTests: XCTestCase {
         await macStore.syncWithCloudNow()
         XCTAssertEqual(Set(macStore.items.map(\.id)), Set([macTask.id, iosTask.id]))
 
+        macStore.deleteTodo(id: macTask.id)
+        await macStore.syncWithCloudNow()
+        await iosStore.syncWithCloudNow()
+
+        XCTAssertEqual(iosStore.items.map(\.id), [iosTask.id])
+        XCTAssertEqual(iosBadge.latestCount, 0)
+
         await macStore.setICloudSyncEnabled(false)
         await iosStore.setICloudSyncEnabled(false)
     }
 
+    func testIOSEveningSmartDateParsing() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 14, minute: 0))!
+
+        let parsed = SmartDateParser.parse("今晚 8点 开会", now: now, calendar: calendar)
+        XCTAssertEqual(parsed?.cleanedTitle, "开会")
+        XCTAssertEqual(
+            parsed?.reminderDate,
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 20, minute: 0))
+        )
+    }
+
     func testDefaultICloudContainerIdentifierMatchesEntitlements() {
         XCTAssertEqual(ICloudDriveSyncService.defaultContainerIdentifier, "iCloud.com.ohmytodo.app")
+    }
+
+    func testCrossDeviceICloudSyncMergesGroupsAndGroupDeletionPreservesTodos() async throws {
+        let cloudRoot = rootDir.appendingPathComponent("SharedICloudGroups", isDirectory: true)
+        try FileManager.default.createDirectory(at: cloudRoot, withIntermediateDirectories: true)
+
+        let macDefaults = UserDefaults(suiteName: "\(suiteName!).mac.groups")!
+        let iosDefaults = UserDefaults(suiteName: "\(suiteName!).ios.groups")!
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: "\(suiteName!).mac.groups")
+            UserDefaults.standard.removePersistentDomain(forName: "\(suiteName!).ios.groups")
+        }
+
+        let macStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("mac_groups/todos.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: IOSTestBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRoot),
+            userDefaults: macDefaults,
+            autoStart: false
+        )
+        let iosStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("ios_groups/todos.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: IOSTestBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRoot),
+            userDefaults: iosDefaults,
+            autoStart: false
+        )
+
+        let workGroup = macStore.addGroup(name: "工作", color: .indigo)!
+        let macTodo = macStore.addTodo(title: "Mac 分组待办", reminderDate: nil, groupID: workGroup.id)!
+
+        let macEnabled = await macStore.setICloudSyncEnabled(true)
+        let iosEnabled = await iosStore.setICloudSyncEnabled(true)
+        XCTAssertTrue(macEnabled)
+        XCTAssertTrue(iosEnabled)
+
+        XCTAssertEqual(iosStore.groups.map(\.id), [workGroup.id])
+        XCTAssertEqual(iosStore.groups.first?.name, "工作")
+        XCTAssertEqual(iosStore.items.first { $0.id == macTodo.id }?.groupID, workGroup.id)
+
+        iosStore.deleteGroup(id: workGroup.id)
+        await iosStore.syncWithCloudNow()
+        await macStore.syncWithCloudNow()
+
+        XCTAssertTrue(macStore.groups.isEmpty)
+        XCTAssertEqual(macStore.items.count, 1)
+        XCTAssertNil(macStore.items[0].groupID)
+
+        await macStore.setICloudSyncEnabled(false)
+        await iosStore.setICloudSyncEnabled(false)
     }
 }

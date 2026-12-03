@@ -85,4 +85,39 @@ final class TodoSyncMergerTests: XCTestCase {
         let merged = TodoSyncMerger.merge(local: [expiredTombstone, recentTombstone], remote: [], now: now, tombstoneRetentionDays: 30)
         XCTAssertEqual(merged.map(\.id), [recentTombstone.id])
     }
+
+    func testMergeSnapshotMergesDisjointGroupsLWWUpdatesAndClearsDeletedGroupReferences() {
+        let t1 = Date(timeIntervalSince1970: 1_796_100_000)
+        let t2 = Date(timeIntervalSince1970: 1_796_100_200)
+        let t3 = Date(timeIntervalSince1970: 1_796_100_400)
+
+        let workID = UUID()
+        let lifeID = UUID()
+        let tempID = UUID()
+
+        let localWork = TodoGroup(id: workID, name: "工作", color: .blue, sortOrder: 0, createdAt: t1, updatedAt: t1)
+        let remoteWorkRenamed = TodoGroup(id: workID, name: "研发工作", color: .indigo, sortOrder: 0, createdAt: t1, updatedAt: t2)
+        let remoteLife = TodoGroup(id: lifeID, name: "生活", color: .green, sortOrder: 1, createdAt: t1, updatedAt: t1)
+
+        let localTemp = TodoGroup(id: tempID, name: "临时", color: .orange, sortOrder: 2, createdAt: t1, updatedAt: t1)
+        let remoteTempDeleted = TodoGroup(id: tempID, name: "临时", color: .orange, sortOrder: 2, createdAt: t1, updatedAt: t3, deletedAt: t3)
+
+        let itemInWork = TodoItem(title: "写周报", groupID: workID, createdAt: t1, updatedAt: t1)
+        let itemInDeletedTemp = TodoItem(title: "保留但清掉分组", groupID: tempID, createdAt: t1, updatedAt: t1)
+
+        let merged = TodoSyncMerger.mergeSnapshot(
+            local: TodoDataSnapshot(items: [itemInWork, itemInDeletedTemp], groups: [localWork, localTemp]),
+            remote: TodoDataSnapshot(items: [], groups: [remoteWorkRenamed, remoteLife, remoteTempDeleted]),
+            now: t3
+        )
+
+        let mergedWork = merged.groups.first { $0.id == workID }
+        XCTAssertEqual(mergedWork?.name, "研发工作")
+        XCTAssertEqual(mergedWork?.color, .indigo)
+        XCTAssertTrue(merged.groups.contains(where: { $0.id == lifeID && !$0.isDeleted }))
+        XCTAssertTrue(merged.groups.first { $0.id == tempID }?.isDeleted == true)
+
+        XCTAssertEqual(merged.items.first { $0.id == itemInWork.id }?.groupID, workID)
+        XCTAssertNil(merged.items.first { $0.id == itemInDeletedTemp.id }?.groupID)
+    }
 }

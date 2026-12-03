@@ -18,11 +18,11 @@ enum TodoSorter {
         return nextDay.addingTimeInterval(-1)
     }
 
-    /// Classifies an item's reminder status relative to `now`.
+    /// Classifies an item's reminder status relative to `now` using a precomputed `todayEnd` (`O(1)`, no Calendar lookup).
     static func visualState(
         for item: TodoItem,
         now: Date,
-        calendar: Calendar = .current
+        todayEnd: Date
     ) -> ReminderVisualState {
         guard let reminderDate = item.reminderDate else {
             return .none
@@ -33,10 +33,19 @@ enum TodoSorter {
         if reminderDate <= now {
             return .overdue
         }
-        if reminderDate <= endOfDay(for: now, calendar: calendar) {
+        if reminderDate <= todayEnd {
             return .dueToday
         }
         return .upcoming
+    }
+
+    /// Classifies an item's reminder status relative to `now`.
+    static func visualState(
+        for item: TodoItem,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> ReminderVisualState {
+        visualState(for: item, now: now, todayEnd: endOfDay(for: now, calendar: calendar))
     }
 
     /// Sorts todos into four tiers:
@@ -137,17 +146,21 @@ enum TodoSorter {
         let today21 = calendar.date(bySettingHour: 21, minute: 0, second: 0, of: todayStart) ?? oneHour
         let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart.addingTimeInterval(86400)
         let tomorrow09 = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrowStart) ?? oneHour
+        let tomorrow18 = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: tomorrowStart)
+            ?? tomorrow09.addingTimeInterval(9 * 3600)
 
-        let eveningPreset: ReminderPreset
+        let secondPreset: ReminderPreset
+        let thirdPreset: ReminderPreset
         if today18 > now {
-            eveningPreset = ReminderPreset(id: "evening", label: "今天 18:00", date: today18)
+            secondPreset = ReminderPreset(id: "evening", label: "今天 18:00", date: today18)
+            thirdPreset = ReminderPreset(id: "tomorrow", label: "明天 09:00", date: tomorrow09)
         } else if today21 > now {
-            eveningPreset = ReminderPreset(id: "evening", label: "今晚 21:00", date: today21)
+            secondPreset = ReminderPreset(id: "evening", label: "今晚 21:00", date: today21)
+            thirdPreset = ReminderPreset(id: "tomorrow", label: "明天 09:00", date: tomorrow09)
         } else {
-            eveningPreset = ReminderPreset(id: "evening", label: "明早 09:00", date: tomorrow09)
+            secondPreset = ReminderPreset(id: "tomorrow", label: "明天 09:00", date: tomorrow09)
+            thirdPreset = ReminderPreset(id: "tomorrowEvening", label: "明天 18:00", date: tomorrow18)
         }
-
-        let tomorrowPreset = ReminderPreset(id: "tomorrow", label: "明天 09:00", date: tomorrow09)
 
         // Weekend calculation: upcoming Saturday 10:00, or Sunday 10:00 if Saturday 10:00 already passed,
         // or next Saturday 10:00 if Sunday 10:00 already passed.
@@ -177,8 +190,8 @@ enum TodoSorter {
 
         return [
             ReminderPreset(id: "1h", label: "1 小时后", date: oneHour),
-            eveningPreset,
-            tomorrowPreset,
+            secondPreset,
+            thirdPreset,
             ReminderPreset(id: "weekend", label: "本周末 10:00", date: weekendDate),
         ]
     }
