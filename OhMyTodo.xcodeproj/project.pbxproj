@@ -15,6 +15,7 @@
 		1B4C06C2E05E741D208E27DD /* OhMyTodoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7C180460938A7F4ED6A070F /* OhMyTodoApp.swift */; };
 		1E748A6854026BF5C9EE3012 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A94C7B64B55DFCC6FB51588 /* SettingsView.swift */; };
 		2559BAC4DFDF2E24797D4262 /* TodoPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBB2473EC7CD80C35DFA5CC /* TodoPersistence.swift */; };
+		260C13C4D9EFEA47975EADDD /* GroupDragDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D10A7EEB6B284DFE9184802 /* GroupDragDrop.swift */; };
 		26DE86F7653DAE8F72F114F7 /* GlobalHotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68881FC203753CD1CCC4F09A /* GlobalHotKeyManager.swift */; };
 		2F1BE0B2BCEE17087AD501C3 /* SettingsSharedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8E33B7F1F2FBADCF5A356D9 /* SettingsSharedComponents.swift */; };
 		33C5936FA57B76C5F096AE5A /* TodoSorter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E166FCB1049A487FB550D518 /* TodoSorter.swift */; };
@@ -34,6 +35,7 @@
 		5BB258DA2309F4ADE20CD6BB /* OhMyTodoIOSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C056C4192D722E968454D9 /* OhMyTodoIOSTests.swift */; };
 		5D94AC12F5FB9943A8928423 /* TodoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545AFE87C9027E8FC68046EA /* TodoStore.swift */; };
 		5E608BB119C0A9BE9C89FACA /* SmartDateParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD91459014A501A12129E969 /* SmartDateParserTests.swift */; };
+		5EE1FE6D9EEEF10BE1D8B76C /* GroupDragDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D10A7EEB6B284DFE9184802 /* GroupDragDrop.swift */; };
 		677AA7072288A15D4F0FBB1B /* TodoSyncMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6072F042327E3908E145C0F9 /* TodoSyncMerger.swift */; };
 		6AFCEBBC05FD240516EFE34A /* TodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41033EEA8F940643E76D5500 /* TodoItem.swift */; };
 		6E8DADFAC91A029CCA5877DE /* ICloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB51B58B88671D742D627A29 /* ICloudSyncService.swift */; };
@@ -113,6 +115,7 @@
 		8547DF1144CEAA7FDBED1E27 /* GroupManagerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupManagerSheet.swift; sourceTree = "<group>"; };
 		8AC95889A9B0E25E725CF5BE /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
 		8AD982D4B9DDBA47E000922F /* OhMyTodo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OhMyTodo.entitlements; sourceTree = "<group>"; };
+		8D10A7EEB6B284DFE9184802 /* GroupDragDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupDragDrop.swift; sourceTree = "<group>"; };
 		8ED9D43D059CFCD9C5D7D6AA /* OhMyTodoIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OhMyTodoIOSApp.swift; sourceTree = "<group>"; };
 		8FB55D92E187BE6D7A5D8194 /* TodoStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStoreTests.swift; sourceTree = "<group>"; };
 		9DEA13F0DCC047815EA6885E /* TodoPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoPersistenceTests.swift; sourceTree = "<group>"; };
@@ -175,6 +178,7 @@
 			isa = PBXGroup;
 			children = (
 				9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */,
+				8D10A7EEB6B284DFE9184802 /* GroupDragDrop.swift */,
 				E8E33B7F1F2FBADCF5A356D9 /* SettingsSharedComponents.swift */,
 			);
 			path = Views;
@@ -476,6 +480,7 @@
 				3702ECE20C5E1120CB958BA4 /* AppBadgeService.swift in Sources */,
 				BBACD614C2A0963B1A9CBDA1 /* AppSettings.swift in Sources */,
 				0E580ECB2040B355EAC314EE /* GlassBackdrop.swift in Sources */,
+				260C13C4D9EFEA47975EADDD /* GroupDragDrop.swift in Sources */,
 				6E8DADFAC91A029CCA5877DE /* ICloudSyncService.swift in Sources */,
 				D23AA890B93E98077181482F /* IOSAppDelegate.swift in Sources */,
 				A5B368B780BB51AFD29B7183 /* IOSDatePickerSheet.swift in Sources */,
@@ -522,6 +527,7 @@
 				CB381B1B3B36579B2DCF0159 /* DatePickerPopover.swift in Sources */,
 				517F8613EBDC72E203BD1F73 /* GlassBackdrop.swift in Sources */,
 				26DE86F7653DAE8F72F114F7 /* GlobalHotKeyManager.swift in Sources */,
+				5EE1FE6D9EEEF10BE1D8B76C /* GroupDragDrop.swift in Sources */,
 				55CA8568F54BA42C040696DF /* GroupManagerSheet.swift in Sources */,
 				FF5A9AA5BB5EE5302154501B /* ICloudSyncService.swift in Sources */,
 				73C3A458087D53DFC46DA00A /* MainWindowView.swift in Sources */,

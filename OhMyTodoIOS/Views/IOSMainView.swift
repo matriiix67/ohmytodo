@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 private struct TodoSheetSelection: Identifiable {
     let id: UUID
@@ -15,6 +16,9 @@ struct IOSMainView: View {
     @State private var isShowingSettings: Bool = false
     @State private var isShowingGroupManager: Bool = false
     @State private var collapsedGroupSectionIDs: Set<String> = []
+    @State private var draggingGroupID: UUID?
+    @State private var dropTargetedGroupFilter: TodoGroupFilter?
+    @State private var dropTargetedSectionID: String?
     @State private var editingSelection: TodoSheetSelection?
     @State private var datePickingSelection: TodoSheetSelection?
     @State private var highlightedTodoID: UUID?
@@ -310,99 +314,145 @@ struct IOSMainView: View {
     }
 
     private var groupFilterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                let isAllSelected = store.activeGroupFilter == .all
-                Button {
-                    HapticFeedback.perform(.alignment)
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                        store.activeGroupFilter = .all
-                    }
-                } label: {
-                    Text("全部分组")
-                        .font(settings.font(size: 12.5, weight: isAllSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
-                        .foregroundStyle(isAllSelected ? settings.accentColor : .secondary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5.5)
+        HStack(spacing: 8) {
+            let isAllSelected = store.activeGroupFilter == .all
+            Button {
+                HapticFeedback.perform(.alignment)
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                    store.activeGroupFilter = .all
                 }
-                .buttonStyle(.plain)
-                .glassEffect(
-                    isAllSelected
-                        ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                        : .regular.interactive(),
-                    in: .capsule
-                )
-
-                ForEach(store.groups) { group in
-                    let isSelected = store.activeGroupFilter == .group(group.id)
-                    let count = store.activeCount(for: .group(group.id))
-                    Button {
-                        HapticFeedback.perform(.alignment)
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                            store.activeGroupFilter = isSelected ? .all : .group(group.id)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(group.color.color)
-                                .frame(width: 7, height: 7)
-
-                            Text(group.name)
-                                .font(settings.font(size: 12.5, weight: isSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
-                                .foregroundStyle(isSelected ? group.color.color : .primary)
-                                .lineLimit(1)
-
-                            if count > 0 {
-                                Text("\(count)")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(isSelected ? group.color.color : .secondary)
-                            }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5.5)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(
-                        isSelected
-                            ? .regular.tint(group.color.color.opacity(0.26)).interactive()
-                            : .regular.interactive(),
-                        in: .capsule
-                    )
-                }
-
-                let ungroupedCount = store.activeCount(for: .ungrouped)
-                if ungroupedCount > 0 || store.activeGroupFilter == .ungrouped {
-                    let isSelected = store.activeGroupFilter == .ungrouped
-                    Button {
-                        HapticFeedback.perform(.alignment)
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                            store.activeGroupFilter = isSelected ? .all : .ungrouped
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("未分组")
-                                .font(settings.font(size: 12.5, weight: isSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
-                                .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-
-                            if ungroupedCount > 0 {
-                                Text("\(ungroupedCount)")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-                            }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5.5)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(
-                        isSelected
-                            ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
-                            : .regular.interactive(),
-                        in: .capsule
-                    )
-                }
+            } label: {
+                Text("全部分组")
+                    .font(settings.font(size: 12.5, weight: isAllSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                    .foregroundStyle(isAllSelected ? settings.accentColor : .secondary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
             }
-            .padding(.vertical, 1)
+            .buttonStyle(.plain)
+            .glassEffect(
+                isAllSelected
+                    ? .regular.tint(settings.accentColor.opacity(0.24)).interactive()
+                    : .regular.interactive(),
+                in: .capsule
+            )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.groups) { group in
+                        let isSelected = store.activeGroupFilter == .group(group.id)
+                        let isDropTargeted = dropTargetedGroupFilter == .group(group.id)
+                        let count = store.activeCount(for: .group(group.id))
+                        Button {
+                            HapticFeedback.perform(.alignment)
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                store.activeGroupFilter = isSelected ? .all : .group(group.id)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(group.color.color)
+                                    .frame(width: 7, height: 7)
+
+                                Text(group.name)
+                                    .font(settings.font(size: 12.5, weight: (isSelected || isDropTargeted) ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                                    .foregroundStyle((isSelected || isDropTargeted) ? group.color.color : .primary)
+                                    .lineLimit(1)
+
+                                if count > 0 {
+                                    Text("\(count)")
+                                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle((isSelected || isDropTargeted) ? group.color.color : .secondary)
+                                }
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5.5)
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(
+                            (isSelected || isDropTargeted)
+                                ? .regular.tint(group.color.color.opacity(isDropTargeted ? 0.42 : 0.26)).interactive()
+                                : .regular.interactive(),
+                            in: .capsule
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(group.color.color.opacity(isDropTargeted ? 0.85 : 0), lineWidth: 1.5)
+                        )
+                        .scaleEffect(isDropTargeted ? 1.07 : 1.0)
+                        .animation(.spring(response: 0.20, dampingFraction: 0.78), value: isDropTargeted)
+                        .onDrag {
+                            draggingGroupID = group.id
+                            return TodoDragPayload.groupItemProvider(for: group.id)
+                        }
+                        .onDrop(
+                            of: [.ohMyTodoGroup, .ohMyTodoItem],
+                            delegate: SharedGroupDropDelegate(
+                                targetGroupID: group.id,
+                                acceptsGroupReorder: true,
+                                acceptsTodoDrop: true,
+                                draggingGroupID: $draggingGroupID,
+                                dropTargetedFilter: $dropTargetedGroupFilter,
+                                targetFilter: .group(group.id),
+                                store: store
+                            )
+                        )
+                    }
+
+                    let ungroupedCount = store.activeCount(for: .ungrouped)
+                    if ungroupedCount > 0 || store.activeGroupFilter == .ungrouped {
+                        let isSelected = store.activeGroupFilter == .ungrouped
+                        let isDropTargeted = dropTargetedGroupFilter == .ungrouped
+                        Button {
+                            HapticFeedback.perform(.alignment)
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                store.activeGroupFilter = isSelected ? .all : .ungrouped
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("未分组")
+                                    .font(settings.font(size: 12.5, weight: (isSelected || isDropTargeted) ? .semibold : .medium, minSize: 11.5, maxSize: 15.5))
+                                    .foregroundStyle((isSelected || isDropTargeted) ? settings.accentColor : .secondary)
+
+                                if ungroupedCount > 0 {
+                                    Text("\(ungroupedCount)")
+                                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle((isSelected || isDropTargeted) ? settings.accentColor : .secondary)
+                                }
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5.5)
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(
+                            (isSelected || isDropTargeted)
+                                ? .regular.tint(settings.accentColor.opacity(isDropTargeted ? 0.38 : 0.24)).interactive()
+                                : .regular.interactive(),
+                            in: .capsule
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(settings.accentColor.opacity(isDropTargeted ? 0.85 : 0), lineWidth: 1.5)
+                        )
+                        .scaleEffect(isDropTargeted ? 1.07 : 1.0)
+                        .animation(.spring(response: 0.20, dampingFraction: 0.78), value: isDropTargeted)
+                        .onDrop(
+                            of: [.ohMyTodoItem],
+                            delegate: SharedGroupDropDelegate(
+                                targetGroupID: nil,
+                                acceptsGroupReorder: false,
+                                acceptsTodoDrop: true,
+                                draggingGroupID: $draggingGroupID,
+                                dropTargetedFilter: $dropTargetedGroupFilter,
+                                targetFilter: .ungrouped,
+                                store: store
+                            )
+                        )
+                    }
+                }
+                .padding(.vertical, 3)
+                .padding(.horizontal, 2)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .leading)
         }
     }
 
@@ -641,6 +691,8 @@ struct IOSMainView: View {
 
         ForEach(sections) { section in
             let isCollapsed = collapsedGroupSectionIDs.contains(section.id)
+            let isDropTargeted = dropTargetedSectionID == section.id
+            let sectionTint = section.color?.color ?? settings.accentColor
 
             Button {
                 HapticFeedback.perform(.alignment)
@@ -668,11 +720,34 @@ struct IOSMainView: View {
 
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, isDropTargeted ? 10 : 0)
+                .padding(.vertical, isDropTargeted ? 6 : 0)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isDropTargeted ? sectionTint.opacity(0.14) : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isDropTargeted ? sectionTint.opacity(0.65) : Color.clear, lineWidth: 1.2)
+                )
+                .animation(.spring(response: 0.20, dampingFraction: 0.82), value: isDropTargeted)
             }
             .buttonStyle(.plain)
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
+            .onDrop(
+                of: [.ohMyTodoItem],
+                delegate: SharedGroupDropDelegate(
+                    targetGroupID: section.groupID,
+                    acceptsGroupReorder: false,
+                    acceptsTodoDrop: true,
+                    draggingGroupID: $draggingGroupID,
+                    dropTargetedSectionID: $dropTargetedSectionID,
+                    targetSectionID: section.id,
+                    store: store
+                )
+            )
 
             if !isCollapsed {
                 ForEach(section.items) { item in
@@ -745,6 +820,11 @@ struct IOSMainView: View {
             }
         )
         .equatable()
+        .onDrag({
+            TodoDragPayload.todoItemProvider(for: item.id)
+        }, preview: {
+            iosTodoDragPreview(for: item)
+        })
         .id(item.id)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -786,6 +866,27 @@ struct IOSMainView: View {
                 .tint(.orange)
             }
         }
+    }
+
+    private func iosTodoDragPreview(for item: TodoItem) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(settings.accentColor)
+
+            Text(item.title)
+                .font(settings.font(size: 14, weight: .medium, minSize: 12, maxSize: 16.5))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 260, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(settings.accentColor.opacity(0.38), lineWidth: 1)
+        )
     }
 
     private func completedSectionHeader(count: Int) -> some View {

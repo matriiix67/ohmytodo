@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Liquid Glass modal sheet for creating, renaming, recoloring, and deleting macOS todo groups.
 struct GroupManagerSheet: View {
@@ -12,6 +13,7 @@ struct GroupManagerSheet: View {
     @State private var editingName: String = ""
     @State private var editingColor: TodoGroupColor = .blue
     @State private var deletingGroup: TodoGroup?
+    @State private var draggingGroupID: UUID?
     @FocusState private var isNewNameFocused: Bool
 
     private var canCreateGroup: Bool {
@@ -140,6 +142,12 @@ struct GroupManagerSheet: View {
 
                 Spacer()
 
+                if store.groups.count > 1 {
+                    Text("拖动排序")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
+
                 Text("\(store.groups.count) 个")
                     .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -210,20 +218,38 @@ struct GroupManagerSheet: View {
                 colorPickerRow(selection: $editingColor)
             } else {
                 HStack(spacing: 10) {
-                    Circle()
-                        .fill(group.color.color)
-                        .frame(width: 11, height: 11)
+                    HStack(spacing: 10) {
+                        if store.groups.count > 1 {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
 
-                    Text(group.name)
-                        .font(settings.font(size: 14.5, weight: .medium, minSize: 13, maxSize: 17))
-                        .lineLimit(1)
+                        Circle()
+                            .fill(group.color.color)
+                            .frame(width: 11, height: 11)
 
-                    Text("\(itemCount) 项待办")
-                        .font(settings.font(size: 12, weight: .regular, minSize: 11, maxSize: 14.5))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                        Text(group.name)
+                            .font(settings.font(size: 14.5, weight: .medium, minSize: 13, maxSize: 17))
+                            .lineLimit(1)
 
-                    Spacer(minLength: 8)
+                        Text("\(itemCount)")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.primary.opacity(0.07))
+                            )
+
+                        Spacer(minLength: 8)
+                    }
+                    .contentShape(Rectangle())
+                    .onDrag {
+                        draggingGroupID = group.id
+                        return TodoDragPayload.groupItemProvider(for: group.id)
+                    }
 
                     Button("编辑") {
                         editingGroupID = group.id
@@ -233,11 +259,16 @@ struct GroupManagerSheet: View {
                     .buttonStyle(.glass)
                     .controlSize(.small)
 
-                    Button("删除", role: .destructive) {
+                    Button {
                         deletingGroup = group
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.red)
                     }
                     .buttonStyle(.glass)
                     .controlSize(.small)
+                    .help("删除分组")
                 }
             }
         }
@@ -249,6 +280,16 @@ struct GroupManagerSheet: View {
             isOverdue: false,
             isCompleted: false,
             accentColor: settings.accentColor
+        )
+        .onDrop(
+            of: [.ohMyTodoGroup],
+            delegate: SharedGroupDropDelegate(
+                targetGroupID: group.id,
+                acceptsGroupReorder: true,
+                acceptsTodoDrop: false,
+                draggingGroupID: $draggingGroupID,
+                store: store
+            )
         )
     }
 

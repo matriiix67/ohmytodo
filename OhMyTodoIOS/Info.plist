@@ -51,5 +51,28 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>OhMyTodo Task Drag Item</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.ohmytodo.todo-item</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>OhMyTodo Group Drag Item</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.ohmytodo.todo-group</string>
+		</dict>
+	</array>
 </dict>
 </plist>

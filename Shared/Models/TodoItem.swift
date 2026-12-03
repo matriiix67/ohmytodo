@@ -280,3 +280,27 @@ enum RuntimeEnvironment {
             || NSClassFromString("XCTestCase") != nil
     }
 }
+
+/// Namespace-prefixed drag-and-drop payload encoding for todo items and groups.
+enum TodoDragPayload {
+    private static let todoPrefix = "ohmytodo:todo:"
+    private static let groupPrefix = "ohmytodo:group:"
+
+    static func todo(_ id: UUID) -> String {
+        todoPrefix + id.uuidString
+    }
+
+    static func group(_ id: UUID) -> String {
+        groupPrefix + id.uuidString
+    }
+
+    static func parseTodoID(from string: String) -> UUID? {
+        guard string.hasPrefix(todoPrefix) else { return nil }
+        return UUID(uuidString: String(string.dropFirst(todoPrefix.count)))
+    }
+
+    static func parseGroupID(from string: String) -> UUID? {
+        guard string.hasPrefix(groupPrefix) else { return nil }
+        return UUID(uuidString: String(string.dropFirst(groupPrefix.count)))
+    }
+}

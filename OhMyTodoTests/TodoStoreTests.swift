@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import XCTest
 @testable import OhMyTodo
 
@@ -325,5 +326,112 @@ final class TodoStoreTests: XCTestCase {
         XCTAssertEqual(store.notificationAuthStatus, .authorized)
         XCTAssertEqual(notifications.syncedItemIDs.last, [item.id])
         XCTAssertEqual(dockBadge.latestCount, 1)
+    }
+
+    func testReorderGroupsPersistsOrderAndUpdatesGroupedSections() {
+        let reorderURL = tempDir.appendingPathComponent("reorder-todos.json")
+        let syncStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: reorderURL),
+            notificationService: notifications,
+            dockBadgeService: dockBadge,
+            cloudSyncService: TestNoOpCloudSyncService(),
+            userDefaults: defaults,
+            autoStart: false,
+            persistAsync: false
+        )
+
+        let growth = syncStore.addGroup(name: "增长", color: .teal)!
+        let work = syncStore.addGroup(name: "工作", color: .blue)!
+        let life = syncStore.addGroup(name: "生活", color: .green)!
+        XCTAssertEqual(syncStore.groups.map(\.id), [growth.id, work.id, life.id])
+
+        _ = syncStore.addTodo(title: "增长实验", reminderDate: nil, groupID: growth.id)
+        _ = syncStore.addTodo(title: "代码评审", reminderDate: nil, groupID: work.id)
+        _ = syncStore.addTodo(title: "买咖啡", reminderDate: nil, groupID: life.id)
+        _ = syncStore.addTodo(title: "未分组事项", reminderDate: nil, groupID: nil)
+
+        syncStore.moveGroup(id: life.id, to: growth.id)
+        XCTAssertEqual(syncStore.groups.map(\.id), [life.id, growth.id, work.id])
+        XCTAssertEqual(syncStore.groups.map(\.sortOrder), [0, 1, 2])
+
+        syncStore.moveGroups(fromOffsets: IndexSet(integer: 2), toOffset: 1)
+        XCTAssertEqual(syncStore.groups.map(\.id), [life.id, work.id, growth.id])
+
+        syncStore.reorderGroups(orderedIDs: [work.id, life.id])
+        XCTAssertEqual(syncStore.groups.map(\.id), [work.id, life.id, growth.id])
+        XCTAssertEqual(syncStore.groups.map(\.sortOrder), [0, 1, 2])
+
+        let sections = syncStore.groupedActiveSections(from: syncStore.filteredActiveItems())
+        XCTAssertEqual(sections.map(\.title), ["工作", "生活", "增长", "未分组"])
+
+        let reloadedStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: reorderURL),
+            notificationService: notifications,
+            dockBadgeService: dockBadge,
+            cloudSyncService: TestNoOpCloudSyncService(),
+            userDefaults: defaults,
+            autoStart: false,
+            persistAsync: false
+        )
+        XCTAssertEqual(reloadedStore.groups.map(\.id), [work.id, life.id, growth.id])
+        XCTAssertEqual(reloadedStore.groups.map(\.sortOrder), [0, 1, 2])
+    }
+
+    func testDragPayloadRoundTripAndAssignGroupUpdatesCountsAndSections() {
+        let todoUUID = UUID()
+        let groupUUID = UUID()
+        let encodedTodo = TodoDragPayload.todo(todoUUID)
+        let encodedGroup = TodoDragPayload.group(groupUUID)
+
+        XCTAssertEqual(TodoDragPayload.parseTodoID(from: encodedTodo), todoUUID)
+        XCTAssertNil(TodoDragPayload.parseGroupID(from: encodedTodo))
+        XCTAssertEqual(TodoDragPayload.parseGroupID(from: encodedGroup), groupUUID)
+        XCTAssertNil(TodoDragPayload.parseTodoID(from: encodedGroup))
+        XCTAssertNil(TodoDragPayload.parseTodoID(from: "plain-text"))
+        XCTAssertNil(TodoDragPayload.parseGroupID(from: "plain-text"))
+
+        XCTAssertFalse(UTType.ohMyTodoItem.conforms(to: .ohMyTodoGroup))
+        XCTAssertFalse(UTType.ohMyTodoGroup.conforms(to: .ohMyTodoItem))
+        let todoProvider = TodoDragPayload.todoItemProvider(for: todoUUID)
+        let groupProvider = TodoDragPayload.groupItemProvider(for: groupUUID)
+        XCTAssertTrue(todoProvider.hasItemConformingToTypeIdentifier(UTType.ohMyTodoItem.identifier))
+        XCTAssertFalse(todoProvider.hasItemConformingToTypeIdentifier(UTType.ohMyTodoGroup.identifier))
+        XCTAssertTrue(groupProvider.hasItemConformingToTypeIdentifier(UTType.ohMyTodoGroup.identifier))
+        XCTAssertFalse(groupProvider.hasItemConformingToTypeIdentifier(UTType.ohMyTodoItem.identifier))
+
+        let growth = store.addGroup(name: "增长", color: .teal)!
+        let work = store.addGroup(name: "工作", color: .blue)!
+
+        let activeTodo = store.addTodo(title: "跨分组待办", reminderDate: nil, groupID: growth.id)!
+        let completedTodo = store.addTodo(title: "已完成待办", reminderDate: nil, groupID: growth.id)!
+        store.markCompleted(id: completedTodo.id)
+
+        XCTAssertEqual(store.activeCount(for: .group(growth.id)), 1)
+        XCTAssertEqual(store.activeCount(for: .group(work.id)), 0)
+        XCTAssertEqual(store.activeCount(for: .ungrouped), 0)
+
+        // Move active todo from 增长 -> 工作
+        store.assignGroup(todoID: activeTodo.id, groupID: work.id)
+        XCTAssertEqual(store.activeCount(for: .group(growth.id)), 0)
+        XCTAssertEqual(store.activeCount(for: .group(work.id)), 1)
+
+        store.activeGroupFilter = .group(work.id)
+        XCTAssertEqual(store.filteredActiveItems().map(\.id), [activeTodo.id])
+
+        // Move active todo to 未分组 (nil)
+        store.assignGroup(todoID: activeTodo.id, groupID: nil)
+        XCTAssertEqual(store.activeCount(for: .group(work.id)), 0)
+        XCTAssertEqual(store.activeCount(for: .ungrouped), 1)
+
+        store.activeGroupFilter = .all
+        let sections = store.groupedActiveSections(from: store.filteredActiveItems())
+        XCTAssertEqual(sections.map(\.title), ["未分组"])
+        XCTAssertEqual(sections[0].items.map(\.id), [activeTodo.id])
+
+        // Moving a completed todo preserves completion while updating its group assignment
+        store.assignGroup(todoID: completedTodo.id, groupID: work.id)
+        let movedCompleted = store.items.first { $0.id == completedTodo.id }
+        XCTAssertEqual(movedCompleted?.groupID, work.id)
+        XCTAssertTrue(movedCompleted?.isCompleted == true)
     }
 }

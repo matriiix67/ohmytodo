@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Native iOS 26 Liquid Glass sheet for creating, renaming, recoloring, and deleting todo groups.
 struct IOSGroupManagerSheet: View {
@@ -12,6 +13,7 @@ struct IOSGroupManagerSheet: View {
     @State private var editingName: String = ""
     @State private var editingColor: TodoGroupColor = .blue
     @State private var deletingGroup: TodoGroup?
+    @State private var draggingGroupID: UUID?
     @FocusState private var isNewNameFocused: Bool
 
     private var canCreateGroup: Bool {
@@ -130,6 +132,12 @@ struct IOSGroupManagerSheet: View {
 
                 Spacer()
 
+                if store.groups.count > 1 {
+                    Text("长按拖动排序")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
+
                 Text("\(store.groups.count) 个")
                     .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.tertiary)
@@ -200,6 +208,12 @@ struct IOSGroupManagerSheet: View {
                 colorPickerRow(selection: $editingColor)
             } else {
                 HStack(spacing: 10) {
+                    if store.groups.count > 1 {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+
                     Circle()
                         .fill(group.color.color)
                         .frame(width: 11, height: 11)
@@ -239,6 +253,10 @@ struct IOSGroupManagerSheet: View {
                     .controlSize(.small)
                     .accessibilityLabel("删除分组")
                 }
+                .onDrag {
+                    draggingGroupID = group.id
+                    return TodoDragPayload.groupItemProvider(for: group.id)
+                }
             }
         }
         .padding(14)
@@ -248,6 +266,16 @@ struct IOSGroupManagerSheet: View {
             isOverdue: false,
             isCompleted: false,
             accentColor: settings.accentColor
+        )
+        .onDrop(
+            of: [.ohMyTodoGroup],
+            delegate: SharedGroupDropDelegate(
+                targetGroupID: group.id,
+                acceptsGroupReorder: true,
+                acceptsTodoDrop: false,
+                draggingGroupID: $draggingGroupID,
+                store: store
+            )
         )
     }
 

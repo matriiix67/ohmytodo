@@ -35,6 +35,15 @@ targets:
             NSUbiquitousContainerIsDocumentScopePublic: true
             NSUbiquitousContainerName: OhMyTodo
             NSUbiquitousContainerSupportedFolderLevels: Any
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.ohmytodo.todo-item
+            UTTypeDescription: OhMyTodo Task Drag Item
+            UTTypeConformsTo:
+              - public.data
+          - UTTypeIdentifier: com.ohmytodo.todo-group
+            UTTypeDescription: OhMyTodo Group Drag Item
+            UTTypeConformsTo:
+              - public.data
     settings:
       base:
         MACOSX_DEPLOYMENT_TARGET: "26.0"
@@ -90,6 +99,15 @@ targets:
             NSUbiquitousContainerIsDocumentScopePublic: true
             NSUbiquitousContainerName: OhMyTodo
             NSUbiquitousContainerSupportedFolderLevels: Any
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.ohmytodo.todo-item
+            UTTypeDescription: OhMyTodo Task Drag Item
+            UTTypeConformsTo:
+              - public.data
+          - UTTypeIdentifier: com.ohmytodo.todo-group
+            UTTypeDescription: OhMyTodo Group Drag Item
+            UTTypeConformsTo:
+              - public.data
     settings:
       base:
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"

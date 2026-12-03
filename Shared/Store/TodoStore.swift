@@ -458,6 +458,67 @@ final class TodoStore {
         persistAndUpdateBadge()
     }
 
+    func reorderGroups(orderedIDs: [UUID]) {
+        let currentLiveIDs = groups.map(\.id)
+        guard currentLiveIDs.count > 1 else { return }
+
+        let liveSet = Set(currentLiveIDs)
+        var seen = Set<UUID>()
+        var finalIDs: [UUID] = []
+        finalIDs.reserveCapacity(currentLiveIDs.count)
+
+        for id in orderedIDs where liveSet.contains(id) && seen.insert(id).inserted {
+            finalIDs.append(id)
+        }
+        for id in currentLiveIDs where seen.insert(id).inserted {
+            finalIDs.append(id)
+        }
+
+        let targetOrderByID = Dictionary(uniqueKeysWithValues: finalIDs.enumerated().map { ($1, $0) })
+        let hasOrderChanges = allGroupRecords.contains { record in
+            !record.isDeleted && targetOrderByID[record.id].map { $0 != record.sortOrder } == true
+        }
+        guard hasOrderChanges else { return }
+
+        let current = nextSyncTimestamp()
+        for index in allGroupRecords.indices where !allGroupRecords[index].isDeleted {
+            if let targetOrder = targetOrderByID[allGroupRecords[index].id],
+               allGroupRecords[index].sortOrder != targetOrder {
+                allGroupRecords[index].sortOrder = targetOrder
+                allGroupRecords[index].updatedAt = current
+            }
+        }
+
+        persistAndUpdateBadge()
+    }
+
+    func moveGroup(id draggedID: UUID, to targetID: UUID) {
+        guard draggedID != targetID else { return }
+        var ids = groups.map(\.id)
+        guard let fromIndex = ids.firstIndex(of: draggedID),
+              let toIndex = ids.firstIndex(of: targetID)
+        else {
+            return
+        }
+        let moved = ids.remove(at: fromIndex)
+        ids.insert(moved, at: toIndex)
+        reorderGroups(orderedIDs: ids)
+    }
+
+    func moveGroups(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var ids = groups.map(\.id)
+        let validSource = source.sorted().filter { ids.indices.contains($0) }
+        guard !validSource.isEmpty else { return }
+        let moving = validSource.map { ids[$0] }
+        let removedBeforeDestination = validSource.filter { $0 < destination }.count
+        for index in validSource.reversed() {
+            ids.remove(at: index)
+        }
+        let insertIndex = min(max(0, destination - removedBeforeDestination), ids.count)
+        ids.insert(contentsOf: moving, at: insertIndex)
+        reorderGroups(orderedIDs: ids)
+    }
+
     func deleteGroup(id: UUID) {
         guard let index = allGroupRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
         let current = nextSyncTimestamp()

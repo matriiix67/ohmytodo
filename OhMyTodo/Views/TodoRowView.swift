@@ -147,6 +147,11 @@ struct TodoRowView: View {
         .animation(.easeOut(duration: 0.16), value: isHovering)
         .animation(.spring(response: 0.24, dampingFraction: 0.85), value: showFloatingActions)
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onDrag({
+            TodoDragPayload.todoItemProvider(for: item.id)
+        }, preview: {
+            dragPreview
+        })
         .onHover { hovering in
             isHovering = hovering
             if !hovering {
@@ -233,6 +238,27 @@ struct TodoRowView: View {
     }
 
     // MARK: - Subviews
+
+    private var dragPreview: some View {
+        HStack(spacing: 8) {
+            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(checkboxColor)
+
+            Text(item.title)
+                .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 260, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(settings.accentColor.opacity(0.38), lineWidth: 1)
+        )
+    }
 
     private var floatingActionCapsule: some View {
         GlassEffectContainer(spacing: 4) {

@@ -208,4 +208,58 @@ final class OhMyTodoIOSTests: XCTestCase {
         await macStore.setICloudSyncEnabled(false)
         await iosStore.setICloudSyncEnabled(false)
     }
+
+    func testCrossDeviceICloudSyncPropagatesGroupReordering() async throws {
+        let cloudRoot = rootDir.appendingPathComponent("SharedICloudGroupOrder", isDirectory: true)
+        try FileManager.default.createDirectory(at: cloudRoot, withIntermediateDirectories: true)
+
+        let macDefaults = UserDefaults(suiteName: "\(suiteName!).mac.groupOrder")!
+        let iosDefaults = UserDefaults(suiteName: "\(suiteName!).ios.groupOrder")!
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: "\(suiteName!).mac.groupOrder")
+            UserDefaults.standard.removePersistentDomain(forName: "\(suiteName!).ios.groupOrder")
+        }
+
+        let macStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("mac_group_order/todos.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: IOSTestBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRoot),
+            userDefaults: macDefaults,
+            autoStart: false,
+            persistAsync: false
+        )
+        let iosStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("ios_group_order/todos.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: IOSTestBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRoot),
+            userDefaults: iosDefaults,
+            autoStart: false,
+            persistAsync: false
+        )
+
+        let growth = macStore.addGroup(name: "增长", color: .teal)!
+        let work = macStore.addGroup(name: "工作", color: .blue)!
+        let life = macStore.addGroup(name: "生活", color: .green)!
+
+        let macEnabled = await macStore.setICloudSyncEnabled(true)
+        let iosEnabled = await iosStore.setICloudSyncEnabled(true)
+        XCTAssertTrue(macEnabled)
+        XCTAssertTrue(iosEnabled)
+        XCTAssertEqual(iosStore.groups.map(\.id), [growth.id, work.id, life.id])
+
+        macStore.moveGroup(id: work.id, to: growth.id)
+        macStore.moveGroup(id: life.id, to: growth.id)
+        XCTAssertEqual(macStore.groups.map(\.id), [work.id, life.id, growth.id])
+
+        await macStore.syncWithCloudNow()
+        await iosStore.syncWithCloudNow()
+
+        XCTAssertEqual(iosStore.groups.map(\.id), [work.id, life.id, growth.id])
+        XCTAssertEqual(iosStore.groups.map(\.sortOrder), [0, 1, 2])
+
+        await macStore.setICloudSyncEnabled(false)
+        await iosStore.setICloudSyncEnabled(false)
+    }
 }
