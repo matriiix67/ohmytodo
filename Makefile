@@ -8,8 +8,10 @@ IOS_DESTINATION ?= $(DETECTED_IOS_DESTINATION)
 DERIVED := build
 DIST := dist
 VERSION ?= 1.1.0
+INSTALL_DIR ?= /Applications
+LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister
 
-.PHONY: icon generate build test test-unsigned run install package ios-build ios-test ios-install clean
+.PHONY: icon generate build test test-unsigned run install install-unsigned package ios-build ios-test ios-install clean
 
 icon:
 	swift scripts/generate_icon.swift
@@ -34,8 +36,18 @@ install: generate
 	pkill -x OhMyTodo || true
 	rm -rf /Applications/OhMyTodo.app
 	cp -R $(DERIVED)/Build/Products/Release/OhMyTodo.app /Applications/OhMyTodo.app
-	/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f /Applications/OhMyTodo.app
+	$(LSREGISTER) -f /Applications/OhMyTodo.app
 	@echo "已安装到 /Applications/OhMyTodo.app"
+
+# No Apple Developer account needed: ad-hoc signed, no iCloud entitlements (local storage only).
+install-unsigned: generate
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED) DEVELOPMENT_TEAM="" CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" build
+	pkill -x OhMyTodo || true
+	mkdir -p "$(INSTALL_DIR)"
+	rm -rf "$(INSTALL_DIR)/OhMyTodo.app"
+	cp -R $(DERIVED)/Build/Products/Release/OhMyTodo.app "$(INSTALL_DIR)/OhMyTodo.app"
+	$(LSREGISTER) -f "$(INSTALL_DIR)/OhMyTodo.app"
+	@echo "已安装到 $(INSTALL_DIR)/OhMyTodo.app（无签名本地版）"
 
 # Note: Public distribution with iCloud entitlements requires Developer ID signing and notarization.
 package: generate

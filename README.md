@@ -36,6 +36,59 @@
 
 ---
 
+## 下载与安装
+
+> [!IMPORTANT]
+> [Releases](https://github.com/matriiix67/ohmytodo/releases) 页面附带的 `OhMyTodo-vX.Y.Z-macOS.zip` 目前使用的是 **Apple Development 开发签名**，只能在作者开发者账号里登记过的 Mac 上运行，其他电脑下载后无法打开。
+> 在提供经 Developer ID 签名与 Apple 公证的版本之前，请按下面的步骤**从源码编译安装**，全程只需几分钟，**不需要 Apple 开发者账号**。
+
+### 从源码编译安装 macOS 版（推荐，无需开发者账号）
+
+**1. 准备环境**
+
+- macOS 26.0+
+- 从 App Store 安装 **Xcode 26** 或更新版本，首次安装后打开一次 Xcode 完成组件安装
+- 安装 [XcodeGen](https://github.com/yonaskolb/XcodeGen)（需要先装好 [Homebrew](https://brew.sh)）：
+
+```bash
+brew install xcodegen
+```
+
+**2. 下载源码并一键编译安装**
+
+```bash
+git clone https://github.com/matriiix67/ohmytodo.git
+cd ohmytodo
+make install-unsigned
+```
+
+完成后 `OhMyTodo.app` 会被安装到 `/Applications`，可从启动台或 Spotlight 打开。如需安装到别的目录，可执行 `make install-unsigned INSTALL_DIR=~/Applications`。
+
+**3. 以后更新到新版本**
+
+```bash
+cd ohmytodo
+git pull
+make install-unsigned
+```
+
+**这个版本能用什么、不能用什么**
+
+- ✅ 待办管理、自然语言设期、分组、Dock / 菜单栏角标、系统通知、全局快捷键、外观设置等全部本地功能。
+- ✅ 数据保存在本机 `~/Library/Application Support/OhMyTodo/todos.json`，升级重装不会丢失。
+- ⚠️ **iCloud 同步不保证可用**：无签名版本不带 iCloud 权限（Entitlements），在大多数电脑上无法连上 iCloud 容器，请当作纯本地应用使用。
+- 本机编译的 App 没有下载隔离标记，正常可以直接打开；如果 macOS 仍提示无法验证开发者，请到「系统设置 → 隐私与安全性」底部点击「仍要打开」。
+
+### 想要 iCloud 同步，或安装 iOS 版
+
+iCloud 能力和 iOS 真机安装都需要**付费的 Apple Developer Program 账号**。由于 Bundle ID `com.ohmytodo.app` 和 iCloud 容器 `iCloud.com.ohmytodo.app` 已归属作者的开发团队，你需要换成自己的标识：
+
+1. 在项目中全局替换 `iCloud.com.ohmytodo.app` 与 `com.ohmytodo.app` 为你自己的标识（涉及 `project.yml`、两个 `.entitlements` 文件、`Shared/Services/ICloudSyncService.swift` 及对应测试）。
+2. 按下方「本地开发与构建」配置 `Config/Local.xcconfig` 中的 `DEVELOPMENT_TEAM`。
+3. 执行 `make install`（macOS）或 `make ios-install`（iPhone 真机）。
+
+---
+
 ## 本地开发与构建
 
 仓库已内置 [Config/Base.xcconfig](Config/Base.xcconfig)，未配置签名团队时也可直接运行无签名单元测试；如需编译带 iCloud Entitlements 的本机/真机版本，请先配置本地 Team ID（已 gitignore）：
@@ -63,6 +116,9 @@ make ios-test
 # 编译并运行 macOS Debug / 安装 Release 到 /Applications/OhMyTodo.app
 make run
 make install
+
+# 无开发者账号：编译无签名 Release 并安装到 /Applications（无 iCloud 权限）
+make install-unsigned
 
 # 编译并安装 Release 到真机 iPhone（需在 Config/Local.mk 配置 IOS_DEVICE_ID）
 make ios-install
