@@ -25,8 +25,8 @@ targets:
       path: OhMyTodo/Info.plist
       properties:
         CFBundleDisplayName: OhMyTodo
-        CFBundleShortVersionString: "1.0.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
         LSApplicationCategoryType: public.app-category.productivity
         NSHumanReadableCopyright: "Copyright © 2026 OhMyTodo."
         NSDocumentsFolderUsageDescription: "OhMyTodo 需要访问 iCloud 云盘以在您的 Mac 与 iPhone 之间同步待办列表。"
@@ -80,8 +80,8 @@ targets:
       path: OhMyTodoIOS/Info.plist
       properties:
         CFBundleDisplayName: OhMyTodo
-        CFBundleShortVersionString: "1.0.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
         ITSAppUsesNonExemptEncryption: false
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}

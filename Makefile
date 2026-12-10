@@ -7,7 +7,7 @@ DETECTED_IOS_DESTINATION = $(shell python3 -c "import json,subprocess; data=json
 IOS_DESTINATION ?= $(DETECTED_IOS_DESTINATION)
 DERIVED := build
 DIST := dist
-VERSION ?= 1.0.0
+VERSION ?= 1.1.0
 
 .PHONY: icon generate build test test-unsigned run install package ios-build ios-test ios-install clean
 
