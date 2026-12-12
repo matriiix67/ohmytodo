@@ -4,7 +4,7 @@
 
 - 主语言：简体中文（zh-Hans），附英文（en-US）本地化
 - Bundle ID：`com.ohmytodo.app`（iOS 与 macOS 共用，App Store Connect 中为同一个 App 记录，可同时添加 iOS 与 macOS 平台）
-- 当前版本：1.1.0（build 3），2026-12-12 已提交审核
+- 当前版本：1.1.0（build 3 于 2026-12-12 提交审核；build 4 已上传，在 App 内增加隐私政策链接，开发语言改为简体中文）
 - 括号里的数字是 App Store Connect 的字数上限
 
 ---

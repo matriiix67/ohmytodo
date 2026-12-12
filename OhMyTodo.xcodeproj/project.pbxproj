@@ -25,6 +25,7 @@
 		3702ECE20C5E1120CB958BA4 /* AppBadgeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D2D1DCD3120E52C588F0FDC /* AppBadgeService.swift */; };
 		3B03152EB38C2941156031DB /* TodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41033EEA8F940643E76D5500 /* TodoItem.swift */; };
 		4ADA71634BAFA1EA49CC494C /* NoOpServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12796699732718289966D92A /* NoOpServices.swift */; };
+		4E96341CDDB052052D7534B2 /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D45548FB9FFCB88088BB6A4 /* AppLinks.swift */; };
 		4F370A6696262B2D9C623916 /* TodoSyncMerger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6072F042327E3908E145C0F9 /* TodoSyncMerger.swift */; };
 		517F8613EBDC72E203BD1F73 /* GlassBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */; };
 		54FC4852BA45A19991CC306F /* TodoSyncMergerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802C02D57B808888D696112F /* TodoSyncMergerTests.swift */; };
@@ -52,6 +53,7 @@
 		A38D3B430A8FE33FC922EE94 /* QuickAddBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D807E953E09385421D03089 /* QuickAddBar.swift */; };
 		A5B368B780BB51AFD29B7183 /* IOSDatePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B0C94E8FC7391DD00D487B /* IOSDatePickerSheet.swift */; };
 		AEC7E10D462E57A470D39E09 /* IOSTodoRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7C7DC964BDDFE5BE3EAA5C /* IOSTodoRowView.swift */; };
+		AF7759AAD695F77C61D0F51E /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D45548FB9FFCB88088BB6A4 /* AppLinks.swift */; };
 		B2E09EB136D03A952F4A1552 /* TodoStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FB55D92E187BE6D7A5D8194 /* TodoStoreTests.swift */; };
 		B3E972A02EB2F748EE7D2CF9 /* SettingsSharedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8E33B7F1F2FBADCF5A356D9 /* SettingsSharedComponents.swift */; };
 		BBACD614C2A0963B1A9CBDA1 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D85515EC2B885721013FC44 /* AppSettings.swift */; };
@@ -94,6 +96,7 @@
 		12796699732718289966D92A /* NoOpServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoOpServices.swift; sourceTree = "<group>"; };
 		13964B71D1A8B7A4462304A8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1A94C7B64B55DFCC6FB51588 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1D45548FB9FFCB88088BB6A4 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
 		2A87BAB3191494693C67C4D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2F4F8C64F82153F2784E85B9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		41033EEA8F940643E76D5500 /* TodoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoItem.swift; sourceTree = "<group>"; };
@@ -287,6 +290,7 @@
 		BE33AB6CB24EC016927816FA /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				1D45548FB9FFCB88088BB6A4 /* AppLinks.swift */,
 				5D85515EC2B885721013FC44 /* AppSettings.swift */,
 				D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */,
 				41033EEA8F940643E76D5500 /* TodoItem.swift */,
@@ -430,11 +434,11 @@
 				};
 			};
 			buildConfigurationList = D2B62837DE859D3FBE38F62E /* Build configuration list for PBXProject "OhMyTodo" */;
-			developmentRegion = en;
+			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
-				en,
+				"zh-Hans",
 			);
 			mainGroup = 50C7E800ED808820C149261A;
 			minimizedProjectReferenceProxies = 1;
@@ -486,6 +490,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3702ECE20C5E1120CB958BA4 /* AppBadgeService.swift in Sources */,
+				AF7759AAD695F77C61D0F51E /* AppLinks.swift in Sources */,
 				BBACD614C2A0963B1A9CBDA1 /* AppSettings.swift in Sources */,
 				0E580ECB2040B355EAC314EE /* GlassBackdrop.swift in Sources */,
 				260C13C4D9EFEA47975EADDD /* GroupDragDrop.swift in Sources */,
@@ -531,6 +536,7 @@
 			files = (
 				57FF4228572F3E1FE6669D07 /* AppBadgeService.swift in Sources */,
 				E4E59D93CEB713A08BA902A2 /* AppDelegate.swift in Sources */,
+				4E96341CDDB052052D7534B2 /* AppLinks.swift in Sources */,
 				040B7135C33D74915E9A2827 /* AppSettings.swift in Sources */,
 				CB381B1B3B36579B2DCF0159 /* DatePickerPopover.swift in Sources */,
 				517F8613EBDC72E203BD1F73 /* GlassBackdrop.swift in Sources */,

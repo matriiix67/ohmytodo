@@ -37,6 +37,7 @@ struct IOSSettingsView: View {
                         badgeSection
                         iCloudSyncSection
                         notificationsSection
+                        aboutSection
                         footerSection
                     }
                     .padding(16)
@@ -543,6 +544,57 @@ struct IOSSettingsView: View {
         case .notDetermined: return "尚未授权系统通知"
         case .denied: return "系统通知权限未开启"
         }
+    }
+
+    // MARK: - About
+
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("关于", symbol: "info.circle.fill")
+
+            VStack(spacing: 0) {
+                aboutLinkRow(title: "隐私政策", symbol: "hand.raised.fill", url: AppLinks.privacyPolicy)
+                Divider().padding(.vertical, 10)
+                aboutLinkRow(title: "反馈与支持", symbol: "bubble.left.and.text.bubble.right.fill", url: AppLinks.support)
+                Divider().padding(.vertical, 10)
+                HStack {
+                    Text("版本")
+                        .font(.system(size: 14, weight: .medium))
+                    Spacer()
+                    Text(AppLinks.versionDescription)
+                        .font(.system(size: 13.5).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .glassCardSurface(
+                isHovering: false,
+                isSelected: false,
+                isOverdue: false,
+                isCompleted: false,
+                accentColor: settings.accentColor
+            )
+        }
+    }
+
+    private func aboutLinkRow(title: String, symbol: String, url: URL) -> some View {
+        Link(destination: url) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(settings.accentColor)
+                    .frame(width: 20)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityHint("在浏览器中打开")
     }
 
     private var footerSection: some View {
