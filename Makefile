@@ -11,7 +11,7 @@ VERSION ?= 1.1.0
 INSTALL_DIR ?= /Applications
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister
 
-.PHONY: icon generate build test test-unsigned run install install-unsigned package ios-build ios-test ios-install clean
+.PHONY: icon generate build test test-unsigned run install install-unsigned package ios-build ios-test ios-install ios-archive ios-testflight clean
 
 icon:
 	swift scripts/generate_icon.swift
@@ -69,6 +69,19 @@ ios-install: generate
 	xcodebuild -project $(PROJECT) -scheme $(IOS_SCHEME) -destination "id=$(IOS_DEVICE_ID)" -configuration Release -derivedDataPath $(DERIVED) -allowProvisioningUpdates build
 	xcrun devicectl device install app --device $(IOS_DEVICE_ID) $(DERIVED)/Build/Products/Release-iphoneos/OhMyTodo.app
 	@echo "已安装 Release 版本到 iPhone ($(IOS_DEVICE_ID))"
+
+IOS_ARCHIVE := $(DERIVED)/OhMyTodoIOS.xcarchive
+
+ios-archive: generate
+	xcodebuild -project $(PROJECT) -scheme $(IOS_SCHEME) -configuration Release -destination "generic/platform=iOS" -archivePath $(IOS_ARCHIVE) -allowProvisioningUpdates archive
+	@echo "已生成归档: $(IOS_ARCHIVE)"
+
+# Uploads the archive to App Store Connect / TestFlight. Requires the App Store Connect app record
+# and an Apple Distribution certificate (Xcode creates a cloud-managed one when allowed).
+# Bump CFBundleVersion in project.yml before every new upload.
+ios-testflight: ios-archive
+	xcodebuild -exportArchive -archivePath $(IOS_ARCHIVE) -exportOptionsPlist Config/ExportOptions-AppStore.plist -exportPath $(DIST)/ios -allowProvisioningUpdates
+	@echo "已上传到 App Store Connect，处理完成后会出现在 TestFlight 中"
 
 clean:
 	rm -rf $(DERIVED) $(DIST) $(PROJECT)

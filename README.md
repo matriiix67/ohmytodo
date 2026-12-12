@@ -122,6 +122,10 @@ make install-unsigned
 
 # 编译并安装 Release 到真机 iPhone（需在 Config/Local.mk 配置 IOS_DEVICE_ID）
 make ios-install
+
+# iOS 归档，并上传到 App Store Connect / TestFlight（每次上传前先递增 project.yml 中的 CFBundleVersion）
+make ios-archive
+make ios-testflight
 ```
 
 > 也可以直接用 Xcode 打开 [OhMyTodo.xcodeproj](OhMyTodo.xcodeproj) 后 `⌘ + R` 运行。
@@ -151,6 +155,7 @@ make ios-install
 - **纯本地优先，零遥测**：不联网收集任何统计数据，默认全部保存在本机 `Application Support/OhMyTodo/todos.json`（若遇到 JSON 异常会自动备份至 `todos.corrupt.<timestamp>.json`）。
 - **通知权限**：在设有提醒或手动授权时申请系统通知权限；若曾拒绝权限，可在界面顶部提示条或「设置 → 通知与提醒」前往系统设置开启。
 - **iCloud 权限**：开启 iCloud 同步后使用个人 iCloud 共享容器（`iCloud.com.ohmytodo.app`）仅在用户自己的设备间同步待办数据。
+- 完整说明见 [隐私政策](PRIVACY.md)；App Store / TestFlight 发布素材见 [docs/app-store](docs/app-store/README.md)。
 
 ---
 
