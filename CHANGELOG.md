@@ -22,6 +22,7 @@ All notable changes to **OhMyTodo** will be documented in this file.
 - 新安装时防止空云端覆盖本地数据，合并 `NSFileVersion` 冲突，串行化同步的启用 / 停用生命周期。
 - 修复「晚上」关键字 24 小时制换算错误、深夜预设重复，以及「1 小时后」预设不随时间刷新的问题。
 - iOS 通知同步与角标更新串行化，修复编辑弹窗实时更新、标题清理与点击区域问题。
+- 修复添加带提醒的待办时 App 卡死：`removePendingNotificationRequests` 等通知中心同步 XPC 调用移出主线程。首次启动、通知授权弹窗尚未处理时尤其容易触发（build 3）。
 
 ## [1.0.0] - 2026-12-01
 

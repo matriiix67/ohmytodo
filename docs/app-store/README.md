@@ -4,7 +4,7 @@
 
 - 主语言：简体中文（zh-Hans），附英文（en-US）本地化
 - Bundle ID：`com.ohmytodo.app`（iOS 与 macOS 共用，App Store Connect 中为同一个 App 记录，可同时添加 iOS 与 macOS 平台）
-- 当前版本：1.1.0（build 2）
+- 当前版本：1.1.0（build 3），2026-12-12 已提交审核
 - 括号里的数字是 App Store Connect 的字数上限
 
 ---
@@ -186,12 +186,30 @@ OhMyTodo is a minimal to-do app for everyday life. Open it and start typing: one
 
 ### 截图
 
-上架必须提供，TestFlight 不需要。工程同时支持 iPhone 和 iPad（`TARGETED_DEVICE_FAMILY = 1,2`），所以两种都要准备：
+已制作并上传到 App Store Connect，原图在 [`screenshots/`](screenshots/)。截图来自模拟器上的 Release 构建，状态栏统一设为 20:30、满电。
 
-- iPhone 6.9 英寸：1320 × 2868（竖屏），3～10 张
-- iPad 13 英寸：2064 × 2752（竖屏），3～10 张
+| 目录 | 尺寸 | 填到 App Store Connect 的位置 |
+| :--- | :--- | :--- |
+| `screenshots/iphone-6.3/` | 1206 × 2622 | iPhone with Dynamic Island（medium display，**必填**） |
+| `screenshots/iphone-6.9/` | 1320 × 2868 | iPhone with Dynamic Island（large display，可选，Pro Max 上更清晰） |
+| `screenshots/ipad-13/` | 2064 × 2752 | iPad 13" display（**必填**，因为 `TARGETED_DEVICE_FAMILY = 1,2`） |
 
-建议内容：主列表（今日 / 逾期分区）、自然语言输入识别、通知上的「标记完成 / 推迟」、分组视图、深色模式与主题设置、iCloud 同步设置。
+iPhone 5 张依次是：主列表、自然语言识别「明天下午 3 点交设计稿」、按分组视图、深色模式、设置页。iPad 4 张依次是：主列表、按分组、深色模式、设置。
+
+`iphone-6.3` 由 `iphone-6.9` 缩放得到，两者宽高比相差不到 0.1%，看不出变形。重拍步骤：
+
+1. `xcrun simctl create` 一台 iPhone 17 Pro Max 和一台 iPad Pro 13-inch (M5)，安装 Release 模拟器构建。
+2. 把示例数据写进 App 容器的 `Library/Application Support/OhMyTodo/todos.json`。
+3. 用 `xcrun simctl status_bar … override` 固定状态栏，再用 `xcrun simctl io … screenshot` 截图。
+4. 转成无透明通道的 JPEG（`sips -s format jpeg`）。App Store 不接受带 alpha 的截图。
+
+### 地区与合规
+
+- 价格：免费，基准国家 / 地区为美国。
+- 销售范围：与小画本一致的 8 个国家 / 地区，即美国、加拿大、英国、澳大利亚、新西兰、新加坡、香港、台湾。可在「价格与销售范围 → App 供应情况 → 管理」中修改。
+- 没有欧盟国家，因此不涉及《数字服务法》（DSA）的商家身份要求。
+- 上架中国大陆需要先办 ICP 备案，并在「App 合规」里补安全评估和 AIGC 声明。
+- 「iPhone / iPad App 在 Apple 芯片 Mac 上运行」已关闭，因为有原生 Mac 版，避免同一 Bundle ID 出现两个 Mac 版本。
 
 ### App 图标
 

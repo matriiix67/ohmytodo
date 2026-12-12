@@ -35,6 +35,10 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     private static let testIdentifier = "ohmytodo-test-notification"
     private static let todoPrefix = "todo-"
     private static let logger = Logger(subsystem: "com.ohmytodo.app", category: "Notifications")
+    /// `removePending…`, `removeDelivered…` and `setNotificationCategories` send synchronous XPC messages to the
+    /// notification daemon. Running them on the main thread freezes the UI whenever the daemon is slow to answer,
+    /// so they go through this serial queue, which also keeps a todo's remove-then-add pair in order.
+    private static let centerQueue = DispatchQueue(label: "com.ohmytodo.app.notifications", qos: .userInitiated)
 
     @MainActor private var syncAllTask: Task<Void, Never>?
     @MainActor private var syncGeneration: UInt64 = 0
@@ -52,23 +56,25 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     func configureCategories() {
         guard isBundledApp else { return }
 
-        let completeAction = UNNotificationAction(
-            identifier: Self.completeActionIdentifier,
-            title: "标记完成",
-            options: []
-        )
-        let snoozeAction = UNNotificationAction(
-            identifier: Self.snoozeActionIdentifier,
-            title: "推迟 10 分钟",
-            options: []
-        )
-        let category = UNNotificationCategory(
-            identifier: Self.categoryIdentifier,
-            actions: [completeAction, snoozeAction],
-            intentIdentifiers: [],
-            options: []
-        )
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        Self.centerQueue.async {
+            let completeAction = UNNotificationAction(
+                identifier: Self.completeActionIdentifier,
+                title: "标记完成",
+                options: []
+            )
+            let snoozeAction = UNNotificationAction(
+                identifier: Self.snoozeActionIdentifier,
+                title: "推迟 10 分钟",
+                options: []
+            )
+            let category = UNNotificationCategory(
+                identifier: Self.categoryIdentifier,
+                actions: [completeAction, snoozeAction],
+                intentIdentifiers: [],
+                options: []
+            )
+            UNUserNotificationCenter.current().setNotificationCategories([category])
+        }
     }
 
     @MainActor
@@ -112,17 +118,18 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
         }
 
         let identifier = notificationIdentifier(for: item.id)
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        nonisolated(unsafe) let request = makeRequest(for: item, now: Date())
 
-        guard let request = makeRequest(for: item, now: Date()) else {
-            return
-        }
+        Self.centerQueue.async {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            center.removeDeliveredNotifications(withIdentifiers: [identifier])
 
-        center.add(request) { error in
-            if let error {
-                Self.logger.error("Failed to schedule notification \(identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            guard let request else { return }
+            center.add(request) { error in
+                if let error {
+                    Self.logger.error("Failed to schedule notification \(identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
     }
@@ -134,9 +141,11 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
             overriddenTodoIDs.insert(id)
         }
         let identifier = notificationIdentifier(for: id)
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        Self.centerQueue.async {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        }
     }
 
     @MainActor
@@ -188,14 +197,18 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
                 .map(\.identifier)
                 .filter { $0.hasPrefix(Self.todoPrefix) && !desiredIDs.contains($0) && !overriddenIdentifiers.contains($0) }
             if !obsoletePendingIDs.isEmpty {
-                center.removePendingNotificationRequests(withIdentifiers: obsoletePendingIDs)
+                Self.centerQueue.async {
+                    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: obsoletePendingIDs)
+                }
             }
 
             let obsoleteDeliveredIDs = delivered
                 .map(\.request.identifier)
                 .filter { $0.hasPrefix(Self.todoPrefix) && !activeItemIdentifiers.contains($0) && !overriddenIdentifiers.contains($0) }
             if !obsoleteDeliveredIDs.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: obsoleteDeliveredIDs)
+                Self.centerQueue.async {
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: obsoleteDeliveredIDs)
+                }
             }
 
             for entry in desiredEntries {
@@ -229,8 +242,14 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
         }
 
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.testIdentifier])
-        center.removeDeliveredNotifications(withIdentifiers: [Self.testIdentifier])
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            Self.centerQueue.async {
+                let center = UNUserNotificationCenter.current()
+                center.removePendingNotificationRequests(withIdentifiers: [Self.testIdentifier])
+                center.removeDeliveredNotifications(withIdentifiers: [Self.testIdentifier])
+                continuation.resume()
+            }
+        }
 
         let content = UNMutableNotificationContent()
         content.title = "OhMyTodo 测试提醒"
