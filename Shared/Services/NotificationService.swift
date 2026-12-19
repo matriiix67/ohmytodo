@@ -56,15 +56,16 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     func configureCategories() {
         guard isBundledApp else { return }
 
+        let language = AppLanguage.saved().resolved()
         Self.centerQueue.async {
             let completeAction = UNNotificationAction(
                 identifier: Self.completeActionIdentifier,
-                title: "标记完成",
+                title: language.text("标记完成"),
                 options: []
             )
             let snoozeAction = UNNotificationAction(
                 identifier: Self.snoozeActionIdentifier,
-                title: "推迟 10 分钟",
+                title: language.text("推迟 10 分钟"),
                 options: []
             )
             let category = UNNotificationCategory(
@@ -228,7 +229,7 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
     @MainActor
     func sendTestNotification(delaySeconds: TimeInterval) async -> NotificationTestResult {
         guard isBundledApp else {
-            return .failed("当前非 .app 运行环境")
+            return .failed(AppLanguage.saved().text("当前非 .app 运行环境"))
         }
 
         configureCategories()
@@ -252,8 +253,9 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
         }
 
         let content = UNMutableNotificationContent()
-        content.title = "OhMyTodo 测试提醒"
-        content.body = "通知功能已就绪！展开横幅可测试「标记完成 / 推迟 10 分钟」按钮。"
+        let language = AppLanguage.saved().resolved()
+        content.title = language.text("OhMyTodo 测试提醒")
+        content.body = language.text("通知功能已就绪！展开横幅可测试「标记完成 / 推迟 10 分钟」按钮。")
         content.sound = .default
         content.categoryIdentifier = Self.categoryIdentifier
         content.userInfo = ["isTest": true]
@@ -280,7 +282,7 @@ final class SystemNotificationService: NotificationServiceProtocol, @unchecked S
 
         let identifier = notificationIdentifier(for: item.id)
         let content = UNMutableNotificationContent()
-        content.title = "OhMyTodo 提醒"
+        content.title = AppLanguage.saved().text("OhMyTodo 提醒")
         content.body = item.title
         content.sound = .default
         content.categoryIdentifier = Self.categoryIdentifier

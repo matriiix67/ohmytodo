@@ -1,7 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Native iOS 26 Liquid Glass sheet for creating, renaming, recoloring, and deleting todo groups.
 struct IOSGroupManagerSheet: View {
     @Bindable var store: TodoStore
     let settings: AppSettings
@@ -37,6 +36,11 @@ struct IOSGroupManagerSheet: View {
                     .padding(16)
                 }
                 .scrollEdgeEffectStyle(.soft, for: .all)
+                .safeAreaInset(edge: .bottom) {
+                    IOSUndoToastView(store: store, settings: settings)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                }
             }
             .navigationTitle("管理分组")
             .navigationBarTitleDisplayMode(.inline)
@@ -49,7 +53,7 @@ struct IOSGroupManagerSheet: View {
                 }
             }
             .alert(
-                "删除分组「\(deletingGroup?.name ?? "")」？",
+                settings.language.text("删除分组「%@」？", deletingGroup?.name ?? ""),
                 isPresented: Binding(
                     get: { deletingGroup != nil },
                     set: { isPresented in
@@ -75,6 +79,7 @@ struct IOSGroupManagerSheet: View {
                 Text("删除分组不会删除待办，该分组下的待办将移至「未分组」。")
             }
         }
+        .environment(\.locale, settings.language.locale)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .presentationDetents([.medium, .large])
@@ -138,7 +143,7 @@ struct IOSGroupManagerSheet: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                Text("\(store.groups.count) 个")
+                Text(settings.language.text("%lld 个", store.groups.count))
                     .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
@@ -311,7 +316,7 @@ struct IOSGroupManagerSheet: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(colorOption.label)
+                    .accessibilityLabel(LocalizedStringKey(colorOption.label))
                 }
             }
             .padding(.vertical, 2)

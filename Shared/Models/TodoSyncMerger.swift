@@ -1,9 +1,6 @@
 import Foundation
 
-/// Conflict-free record merger for multi-Mac iCloud Drive synchronization.
 enum TodoSyncMerger {
-    /// Merges local and remote todo records using last-writer-wins by `updatedAt`,
-    /// preserving deletion tombstones and pruning expired tombstones.
     static func merge(
         local: [TodoItem],
         remote: [TodoItem],
@@ -41,13 +38,10 @@ enum TodoSyncMerger {
         return normalizedForComparison(pruned)
     }
 
-    /// Deterministically orders records by UUID string for equality comparison.
     static func normalizedForComparison(_ items: [TodoItem]) -> [TodoItem] {
         items.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    /// Merges local and remote group records using last-writer-wins by `updatedAt`,
-    /// preserving deletion tombstones and pruning expired tombstones.
     static func mergeGroups(
         local: [TodoGroup],
         remote: [TodoGroup],
@@ -85,12 +79,10 @@ enum TodoSyncMerger {
         return normalizedGroupsForComparison(Array(pruned))
     }
 
-    /// Deterministically orders group records by UUID string for equality comparison.
     static func normalizedGroupsForComparison(_ groups: [TodoGroup]) -> [TodoGroup] {
         groups.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    /// Deterministically orders both items and groups in a snapshot for equality comparison.
     static func normalizedSnapshotForComparison(_ snapshot: TodoDataSnapshot) -> TodoDataSnapshot {
         TodoDataSnapshot(
             version: snapshot.version,
@@ -99,17 +91,18 @@ enum TodoSyncMerger {
         )
     }
 
-    /// Quantizes a `Date` to integer milliseconds matching JSON ISO-8601 persistence precision.
     static func milliseconds(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000.0).rounded())
     }
 
-    /// Quantizes an optional `Date` to integer milliseconds.
     static func milliseconds(_ date: Date?) -> Int64? {
         date.map(milliseconds)
     }
 
-    /// Compares two item collections deterministically with millisecond timestamp precision.
+    static func date(fromMilliseconds milliseconds: Int64) -> Date {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000.0)
+    }
+
     static func itemsEquivalent(_ lhs: [TodoItem], _ rhs: [TodoItem]) -> Bool {
         let normL = normalizedForComparison(lhs)
         let normR = normalizedForComparison(rhs)
@@ -131,7 +124,6 @@ enum TodoSyncMerger {
         return true
     }
 
-    /// Compares two group collections deterministically with millisecond timestamp precision.
     static func groupsEquivalent(_ lhs: [TodoGroup], _ rhs: [TodoGroup]) -> Bool {
         let normL = normalizedGroupsForComparison(lhs)
         let normR = normalizedGroupsForComparison(rhs)
@@ -151,12 +143,10 @@ enum TodoSyncMerger {
         return true
     }
 
-    /// Compares two snapshots for semantic equivalence at millisecond timestamp precision.
     static func snapshotsEquivalent(_ lhs: TodoDataSnapshot, _ rhs: TodoDataSnapshot) -> Bool {
         itemsEquivalent(lhs.items, rhs.items) && groupsEquivalent(lhs.groups, rhs.groups)
     }
 
-    /// Merges local and remote snapshots and clears dangling `groupID` references to deleted groups.
     static func mergeSnapshot(
         local: TodoDataSnapshot,
         remote: TodoDataSnapshot,
@@ -190,6 +180,30 @@ enum TodoSyncMerger {
             version: max(2, max(local.version, remote.version)),
             items: mergedItems,
             groups: mergedGroups
+        )
+    }
+
+    static func pruneExpiredTombstones(
+        _ snapshot: TodoDataSnapshot,
+        now: Date = Date(),
+        tombstoneRetentionDays: Int = 30
+    ) -> (snapshot: TodoDataSnapshot, didPrune: Bool) {
+        let retentionInterval = TimeInterval(max(0, tombstoneRetentionDays) * 86_400)
+        let cutoff = now.addingTimeInterval(-retentionInterval)
+
+        let keptGroups = snapshot.groups.filter { group in
+            guard let deletedAt = group.deletedAt else { return true }
+            return deletedAt >= cutoff
+        }
+        let keptItems = snapshot.items.filter { item in
+            guard let deletedAt = item.deletedAt else { return true }
+            return deletedAt >= cutoff
+        }
+
+        let didPrune = keptGroups.count != snapshot.groups.count || keptItems.count != snapshot.items.count
+        return (
+            TodoDataSnapshot(version: snapshot.version, items: keptItems, groups: keptGroups),
+            didPrune
         )
     }
 

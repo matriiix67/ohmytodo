@@ -31,6 +31,7 @@ struct IOSSettingsView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        LanguagePicker(settings: settings, store: store)
                         previewSection
                         appearanceSection
                         typographySection
@@ -55,6 +56,8 @@ struct IOSSettingsView: View {
                 }
             }
         }
+        .environment(\.locale, settings.language.locale)
+        .onChange(of: settings.language) { testNotificationFeedback = nil }
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .task {
@@ -98,7 +101,7 @@ struct IOSSettingsView: View {
                                     Image(systemName: mode.symbolName)
                                         .font(.system(size: 16, weight: .semibold))
                                         .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-                                    Text(mode.label)
+                                    Text(LocalizedStringKey(mode.label))
                                         .font(.system(size: 12.5, weight: .medium))
                                         .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                 }
@@ -152,7 +155,7 @@ struct IOSSettingsView: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(theme.label)
+                            .accessibilityLabel(LocalizedStringKey(theme.label))
                         }
                         Spacer()
                     }
@@ -172,7 +175,7 @@ struct IOSSettingsView: View {
                                 HapticFeedback.perform(.alignment)
                                 settings.glassStyle = style
                             } label: {
-                                Text(style.label)
+                                Text(LocalizedStringKey(style.label))
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -218,7 +221,7 @@ struct IOSSettingsView: View {
                                 settings.customFontFamily = ""
                                 settings.fontStyle = style
                             } label: {
-                                Text(style.label)
+                                Text(LocalizedStringKey(style.label))
                                     .font(.system(size: 13, weight: .medium, design: style.design))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -268,7 +271,7 @@ struct IOSSettingsView: View {
                                 HapticFeedback.perform(.alignment)
                                 settings.fontSize = preset.size
                             } label: {
-                                Text(preset.label)
+                                Text(LocalizedStringKey(preset.label))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -311,7 +314,7 @@ struct IOSSettingsView: View {
                             HapticFeedback.perform(.alignment)
                             store.badgeMode = mode
                         } label: {
-                            Text(mode.displayLabel)
+                            Text(LocalizedStringKey(mode.displayLabel))
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                 .frame(maxWidth: .infinity)
@@ -325,7 +328,7 @@ struct IOSSettingsView: View {
                     }
                 }
 
-                Text(store.badgeMode.helpDescription)
+                Text(LocalizedStringKey(store.badgeMode.helpDescription))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -426,13 +429,13 @@ struct IOSSettingsView: View {
     private var syncStatusDescription: String {
         switch store.syncState {
         case .disabled:
-            return "当前仅保存在本地设备"
+            return settings.language.text("当前仅保存在本地设备")
         case .syncing:
-            return "正在与 iCloud 同步..."
+            return settings.language.text("正在与 iCloud 同步...")
         case .synced(let date):
-            return "已同步（\(TodoSorter.formatSyncTime(date))）"
-        case .unavailable(let reason), .error(let reason):
-            return reason
+            return settings.language.text("已同步（%@）", TodoSorter.formatSyncTime(date))
+        case .unavailable, .error:
+            return store.syncState.failureMessage(in: settings.language)
         }
     }
 
@@ -490,11 +493,11 @@ struct IOSSettingsView: View {
                         let result = await store.sendTestNotification()
                         switch result {
                         case .scheduled:
-                            testNotificationFeedback = "已安排测试通知，3 秒后弹出横幅..."
+                            testNotificationFeedback = settings.language.text("已安排测试通知，3 秒后弹出横幅...")
                         case .permissionDenied:
-                            testNotificationFeedback = "请先前往系统设置开启通知权限"
+                            testNotificationFeedback = settings.language.text("请先前往系统设置开启通知权限")
                         case .failed(let reason):
-                            testNotificationFeedback = "发送失败：\(reason)"
+                            testNotificationFeedback = settings.language.text("发送失败：%@", reason)
                         }
                         isSendingTestNotification = false
                     }
@@ -502,7 +505,7 @@ struct IOSSettingsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "bell.and.waves.left.and.right.fill")
                             .font(.system(size: 12.5, weight: .semibold))
-                        Text(isSendingTestNotification ? "发送中..." : "3 秒后发送测试通知")
+                        Text(isSendingTestNotification ? settings.language.text("发送中...") : settings.language.text("3 秒后发送测试通知"))
                             .font(.system(size: 13.5, weight: .semibold))
                     }
                 }
@@ -540,9 +543,9 @@ struct IOSSettingsView: View {
 
     private var notificationStatusText: String {
         switch store.notificationAuthStatus {
-        case .authorized: return "系统通知已开启"
-        case .notDetermined: return "尚未授权系统通知"
-        case .denied: return "系统通知权限未开启"
+        case .authorized: return settings.language.text("系统通知已开启")
+        case .notDetermined: return settings.language.text("尚未授权系统通知")
+        case .denied: return settings.language.text("系统通知权限未开启")
         }
     }
 
@@ -553,9 +556,9 @@ struct IOSSettingsView: View {
             sectionTitle("关于", symbol: "info.circle.fill")
 
             VStack(spacing: 0) {
-                aboutLinkRow(title: "隐私政策", symbol: "hand.raised.fill", url: AppLinks.privacyPolicy)
+                aboutLinkRow(title: settings.language.text("隐私政策"), symbol: "hand.raised.fill", url: AppLinks.privacyPolicy)
                 Divider().padding(.vertical, 10)
-                aboutLinkRow(title: "反馈与支持", symbol: "bubble.left.and.text.bubble.right.fill", url: AppLinks.support)
+                aboutLinkRow(title: settings.language.text("反馈与支持"), symbol: "bubble.left.and.text.bubble.right.fill", url: AppLinks.support)
                 Divider().padding(.vertical, 10)
                 HStack {
                     Text("版本")

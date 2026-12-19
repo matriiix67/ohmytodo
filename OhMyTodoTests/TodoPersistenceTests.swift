@@ -48,7 +48,6 @@ final class TodoPersistenceTests: XCTestCase {
         let loaded = try persistence.load()
         XCTAssertEqual(loaded, [item1, item2])
 
-        // Atomic overwrite check
         try persistence.save([item2])
         let overwritten = try persistence.load()
         XCTAssertEqual(overwritten, [item2])
@@ -136,5 +135,47 @@ final class TodoPersistenceTests: XCTestCase {
                 TodoDataSnapshot(version: 2, items: [jittered], groups: [])
             )
         )
+    }
+
+    @MainActor
+    func testCompactEncoderAndStartupExpiredTombstonePruning() throws {
+        let fileURL = tempDir.appendingPathComponent("pruned_todos.json")
+        let persistence = JSONTodoPersistence(fileURL: fileURL)
+        let now = Date()
+        let liveItem = TodoItem(title: "保留待办", createdAt: now, updatedAt: now)
+        let recentTombstone = TodoItem(
+            title: "近期删除",
+            createdAt: now.addingTimeInterval(-86_400 * 5),
+            updatedAt: now.addingTimeInterval(-86_400 * 2),
+            deletedAt: now.addingTimeInterval(-86_400 * 2)
+        )
+        let expiredTombstone = TodoItem(
+            title: "45天前删除",
+            createdAt: now.addingTimeInterval(-86_400 * 50),
+            updatedAt: now.addingTimeInterval(-86_400 * 45),
+            deletedAt: now.addingTimeInterval(-86_400 * 45)
+        )
+        let snapshot = TodoDataSnapshot(version: 2, items: [liveItem, recentTombstone, expiredTombstone], groups: [])
+
+        let compactData = try JSONTodoPersistence.makeEncoder(prettyPrinted: false).encode(snapshot)
+        let compactText = try XCTUnwrap(String(data: compactData, encoding: .utf8))
+        XCTAssertFalse(compactText.contains("\n"))
+        try compactData.write(to: fileURL)
+
+        let suiteName = "com.ohmytodo.prune.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let store = TodoStore(
+            persistence: persistence,
+            notificationService: NoOpNotificationService(),
+            dockBadgeService: NoOpDockBadgeService(),
+            cloudSyncService: NoOpCloudSyncService(),
+            userDefaults: UserDefaults(suiteName: suiteName)!,
+            autoStart: false,
+            persistAsync: false
+        )
+        XCTAssertEqual(store.items.map(\.id), [liveItem.id])
+
+        let savedAfterStartup = try persistence.loadSnapshot()
+        XCTAssertEqual(Set(savedAfterStartup.items.map(\.id)), Set([liveItem.id, recentTombstone.id]))
     }
 }

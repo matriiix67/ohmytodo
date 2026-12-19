@@ -175,6 +175,10 @@ final class AppSettings {
     private let userDefaults: UserDefaults
     private let applySystemAppearance: Bool
 
+    var language: AppLanguage {
+        didSet { userDefaults.set(language.rawValue, forKey: AppLanguage.defaultsKey) }
+    }
+
     var appearanceMode: AppAppearanceMode {
         didSet {
             userDefaults.set(appearanceMode.rawValue, forKey: Keys.appearanceMode)
@@ -241,6 +245,7 @@ final class AppSettings {
     ) {
         self.userDefaults = userDefaults
         self.applySystemAppearance = applySystemAppearance
+        self.language = .saved(in: userDefaults)
 
         if let raw = userDefaults.string(forKey: Keys.appearanceMode),
            let mode = AppAppearanceMode(rawValue: raw) {
@@ -322,6 +327,7 @@ final class AppSettings {
     }
 
     func resetToDefaults() {
+        language = .system
         appearanceMode = .system
         accentTheme = .blue
         glassStyle = .vivid

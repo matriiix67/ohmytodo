@@ -202,30 +202,49 @@ enum TodoSorter {
         return calendar.date(from: components) ?? date
     }
 
-    /// Formats a reminder date concisely in Chinese relative to `now`.
+    /// Keep the editable 24-hour time field independent of the display language.
+    private static func englishTime(_ date: Date, calendar: Calendar) -> String {
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        let clock = String(format: "%d:%02d", hour % 12 == 0 ? 12 : hour % 12, minute)
+        return clock + (hour < 12 ? " AM" : " PM")
+    }
+
+    private static func englishDate(_ date: Date, calendar: Calendar, includeYear: Bool = false) -> String {
+        var style = Date.FormatStyle(locale: AppLanguage.english.locale, calendar: calendar, timeZone: calendar.timeZone)
+            .month(.abbreviated).day()
+        if includeYear { style = style.year() }
+        return date.formatted(style)
+    }
+
     static func formatReminderDate(
         _ date: Date,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        language: AppLanguage = .simplifiedChinese
     ) -> String {
-        let timeStr = formatTime(date, calendar: calendar)
+        let english = language.resolved() == .english
+        let timeStr = english ? englishTime(date, calendar: calendar) : formatTime(date, calendar: calendar)
 
         if calendar.isDate(date, inSameDayAs: now) {
-            return "今天 \(timeStr)"
+            return english ? "Today \(timeStr)" : "今天 \(timeStr)"
         }
 
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
            calendar.isDate(date, inSameDayAs: tomorrow) {
-            return "明天 \(timeStr)"
+            return english ? "Tomorrow \(timeStr)" : "明天 \(timeStr)"
         }
 
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(date, inSameDayAs: yesterday) {
-            return "昨天 \(timeStr)"
+            return english ? "Yesterday \(timeStr)" : "昨天 \(timeStr)"
         }
 
         let dateYear = calendar.component(.year, from: date)
         let nowYear = calendar.component(.year, from: now)
+        if english {
+            return englishDate(date, calendar: calendar, includeYear: dateYear != nowYear) + ", " + timeStr
+        }
         let month = calendar.component(.month, from: date)
         let day = calendar.component(.day, from: date)
 
@@ -244,7 +263,11 @@ enum TodoSorter {
     }
 
     /// Formats header date (`M月d日 周X`) without allocating a DateFormatter.
-    static func formatHeaderDate(_ date: Date, calendar: Calendar = .current) -> String {
+    static func formatHeaderDate(_ date: Date, calendar: Calendar = .current, language: AppLanguage = .simplifiedChinese) -> String {
+        if language.resolved() == .english {
+            return date.formatted(Date.FormatStyle(locale: language.locale, calendar: calendar, timeZone: calendar.timeZone)
+                .weekday(.abbreviated).month(.abbreviated).day())
+        }
         let month = calendar.component(.month, from: date)
         let day = calendar.component(.day, from: date)
         let weekday = calendar.component(.weekday, from: date) // 1 = Sun ... 7 = Sat
@@ -367,46 +390,54 @@ enum TodoSorter {
     static func formatRelativeReminder(
         _ date: Date,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        language: AppLanguage = .simplifiedChinese
     ) -> String {
+        let english = language.resolved() == .english
         let diff = date.timeIntervalSince(now)
         if diff <= 0 {
             let overdueSeconds = -diff
             if overdueSeconds < 60 {
-                return "刚刚逾期"
+                return english ? "Just overdue" : "刚刚逾期"
             }
             let overdueMinutes = Int(overdueSeconds / 60)
             if overdueMinutes < 60 {
-                return "已逾期 \(overdueMinutes) 分钟"
+                return english ? "\(overdueMinutes) min overdue" : "已逾期 \(overdueMinutes) 分钟"
             }
             let overdueHours = Int(overdueSeconds / 3600)
             if overdueHours < 24 {
-                return "已逾期 \(overdueHours) 小时"
+                return english ? "\(overdueHours) hr overdue" : "已逾期 \(overdueHours) 小时"
             }
-            return "已逾期 · \(formatReminderDate(date, now: now, calendar: calendar))"
+            return language.text("已逾期") + " · " + formatReminderDate(date, now: now, calendar: calendar, language: language)
         }
 
         if diff <= 3600 {
             let minutes = max(1, Int(ceil(diff / 60)))
+            if english { return "In \(minutes) min · \(englishTime(date, calendar: calendar))" }
             return "\(minutes) 分钟后 · \(formatTime(date, calendar: calendar))"
         }
 
-        return formatReminderDate(date, now: now, calendar: calendar)
+        return formatReminderDate(date, now: now, calendar: calendar, language: language)
     }
 
     /// Formats completion timestamp concisely for completed items.
     static func formatCompletedAt(
         _ date: Date,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        language: AppLanguage = .simplifiedChinese
     ) -> String {
+        let english = language.resolved() == .english
         if calendar.isDate(date, inSameDayAs: now) {
+            if english { return "Done at \(englishTime(date, calendar: calendar))" }
             return "完成于 \(formatTime(date, calendar: calendar))"
         }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(date, inSameDayAs: yesterday) {
+            if english { return "Done yesterday at \(englishTime(date, calendar: calendar))" }
             return "完成于 昨天 \(formatTime(date, calendar: calendar))"
         }
+        if english { return "Done on \(englishDate(date, calendar: calendar))" }
         let month = calendar.component(.month, from: date)
         let day = calendar.component(.day, from: date)
         return "完成于 \(month)月\(day)日"

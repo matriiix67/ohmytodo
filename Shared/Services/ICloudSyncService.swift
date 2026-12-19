@@ -1,16 +1,28 @@
 import Foundation
 import os
 
-/// Current iCloud sync status shown in UI.
 enum ICloudSyncState: Equatable, Sendable {
     case disabled
     case syncing
     case synced(Date)
     case unavailable(String)
     case error(String)
+
+    func failureMessage(in language: AppLanguage) -> String {
+        switch self {
+        case .unavailable(let key): return language.text(key)
+        case .error(let reason): return language.text("同步失败：%@", language.text(reason))
+        default: return ""
+        }
+    }
 }
 
-/// Interface for syncing todo records and groups with a cloud-backed file store.
+enum CloudRemoteReadOutcome: Sendable {
+    case missing
+    case downloadingPlaceholder
+    case available(TodoDataSnapshot)
+}
+
 protocol CloudSyncServiceProtocol: AnyObject, Sendable {
     var isAvailable: Bool { get }
     var syncDirectoryURL: URL? { get }
@@ -21,6 +33,7 @@ protocol CloudSyncServiceProtocol: AnyObject, Sendable {
     func readRemoteRecords() async throws -> [TodoItem]?
     func writeRemoteRecords(_ records: [TodoItem]) async throws
     func readRemoteSnapshot() async throws -> TodoDataSnapshot?
+    func readRemoteSnapshotOutcome() async throws -> CloudRemoteReadOutcome
     func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws
     @MainActor func startMonitoring(onRemoteChange: @escaping @MainActor () -> Void)
     @MainActor func stopMonitoring()
@@ -42,13 +55,18 @@ extension CloudSyncServiceProtocol {
         return TodoDataSnapshot(version: 2, items: records, groups: [])
     }
 
+    func readRemoteSnapshotOutcome() async throws -> CloudRemoteReadOutcome {
+        if let snapshot = try await readRemoteSnapshot() {
+            return .available(snapshot)
+        }
+        return .missing
+    }
+
     func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws {
         try await writeRemoteRecords(snapshot.items)
     }
 }
 
-/// Coordinates reads, writes, and live change notifications against a shared iCloud Ubiquity Container
-/// (`<iCloud.com.ohmytodo.app>/Documents/todos.json`) on both macOS and iOS, or an injected root URL for tests.
 final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendable {
     static let defaultContainerIdentifier = "iCloud.com.ohmytodo.app"
     static let fileName = "todos.json"
@@ -69,12 +87,10 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
     private var activeMetadataMonitor: CloudMetadataMonitor?
     @MainActor private var metadataMonitor: CloudMetadataMonitor?
 
-    /// Production initializer backed by Apple's shared iCloud Ubiquity Container (works on both macOS and iOS).
     init(containerIdentifier: String? = ICloudDriveSyncService.defaultContainerIdentifier) {
         self.mode = .ubiquityContainer(identifier: containerIdentifier)
     }
 
-    /// Deterministic directory-backed initializer primarily for unit testing.
     init(cloudRootURL: URL) {
         self.mode = .customRoot(cloudRootURL)
         self.cachedSyncDirectoryURL = cloudRootURL.appendingPathComponent("OhMyTodo", isDirectory: true)
@@ -111,7 +127,6 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
         return unresolvedConflictsDetected
     }
 
-    /// Resolves iCloud container availability off the main thread without blocking UI.
     func resolveAvailability() async -> Bool {
         switch mode {
         case .customRoot(let rootURL):
@@ -126,7 +141,6 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
         }
     }
 
-    /// Waits briefly for the initial `NSMetadataQuery` gather so fresh installs discover existing cloud files.
     func waitForInitialDiscovery(timeoutSeconds: TimeInterval) async {
         guard case .ubiquityContainer = mode else { return }
         let monitor = await MainActor.run { self.metadataMonitor }
@@ -157,11 +171,20 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
     }
 
     func readRemoteSnapshot() async throws -> TodoDataSnapshot? {
+        switch try await readRemoteSnapshotOutcome() {
+        case .available(let snapshot):
+            return snapshot
+        case .missing, .downloadingPlaceholder:
+            return nil
+        }
+    }
+
+    func readRemoteSnapshotOutcome() async throws -> CloudRemoteReadOutcome {
         return try await withCheckedThrowingContinuation { continuation in
             ioQueue.async {
                 do {
                     guard let directoryURL = self.ensureResolvedSyncDirectorySync() else {
-                        continuation.resume(returning: nil)
+                        continuation.resume(returning: .missing)
                         return
                     }
                     let fileURL = directoryURL.appendingPathComponent(Self.fileName)
@@ -171,13 +194,28 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                     let hasPlaceholder = FileManager.default.fileExists(atPath: placeholder.path)
 
                     guard hasLocalFile || hasPlaceholder else {
-                        continuation.resume(returning: nil)
+                        continuation.resume(returning: .missing)
                         return
                     }
 
                     if hasPlaceholder {
                         try? FileManager.default.startDownloadingUbiquitousItem(at: placeholder)
                         try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+                    }
+
+                    if !hasLocalFile {
+                        self.setUnresolvedConflictsDetected(false)
+                        continuation.resume(returning: .downloadingPlaceholder)
+                        return
+                    }
+
+                    if case .ubiquityContainer = self.mode,
+                       let values = try? fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
+                       values.ubiquitousItemDownloadingStatus == .notDownloaded {
+                        try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+                        self.setUnresolvedConflictsDetected(false)
+                        continuation.resume(returning: .downloadingPlaceholder)
+                        return
                     }
 
                     var coordinatorError: NSError?
@@ -218,7 +256,7 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                     }
                     guard let data = loadedData else {
                         self.setUnresolvedConflictsDetected(false)
-                        continuation.resume(returning: nil)
+                        continuation.resume(returning: .missing)
                         return
                     }
 
@@ -239,7 +277,7 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
                         }
                     }
                     self.setUnresolvedConflictsDetected(hadUnresolvedConflicts)
-                    continuation.resume(returning: snapshot)
+                    continuation.resume(returning: .available(snapshot))
                 } catch {
                     Self.logger.error("Failed reading remote iCloud todos: \(error.localizedDescription, privacy: .public)")
                     continuation.resume(throwing: error)
@@ -249,7 +287,7 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
     }
 
     func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws {
-        let encoder = JSONTodoPersistence.makeEncoder()
+        let encoder = JSONTodoPersistence.makeEncoder(prettyPrinted: false)
         let data = try encoder.encode(snapshot)
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -335,8 +373,6 @@ final class ICloudDriveSyncService: CloudSyncServiceProtocol, @unchecked Sendabl
             NSFileCoordinator.removeFilePresenter(activePresenter)
         }
     }
-
-    // MARK: - Private Resolution Helpers
 
     private func ensureResolvedSyncDirectorySync() -> URL? {
         switch mode {
@@ -504,8 +540,6 @@ private final class MetadataMonitorResources: @unchecked Sendable {
     }
 }
 
-/// Watches the ubiquitous Documents scope via NSMetadataQuery so remote changes on iOS/macOS
-/// trigger automatic downloads and conflict-free merges in near real time.
 @MainActor
 private final class CloudMetadataMonitor {
     private let fileName: String

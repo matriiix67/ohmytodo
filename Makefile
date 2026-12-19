@@ -11,7 +11,7 @@ VERSION ?= 1.1.0
 INSTALL_DIR ?= /Applications
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister
 
-.PHONY: icon generate build test test-unsigned run install install-unsigned package ios-build ios-test ios-install ios-archive ios-testflight clean
+.PHONY: icon generate build test test-unsigned run install install-unsigned package mac-archive mac-validate mac-testflight ios-build ios-test ios-install ios-archive ios-testflight clean
 
 icon:
 	swift scripts/generate_icon.swift
@@ -41,7 +41,7 @@ install: generate
 
 # No Apple Developer account needed: ad-hoc signed, no iCloud entitlements (local storage only).
 install-unsigned: generate
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED) DEVELOPMENT_TEAM="" CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" build
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED) DEVELOPMENT_TEAM="" CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO EXCLUDED_SOURCE_FILE_NAMES=container-migration.plist build
 	pkill -x OhMyTodo || true
 	mkdir -p "$(INSTALL_DIR)"
 	rm -rf "$(INSTALL_DIR)/OhMyTodo.app"
@@ -57,6 +57,18 @@ package: generate
 	ditto -c -k --sequesterRsrc --keepParent $(DERIVED)/Build/Products/Release/OhMyTodo.app $(DIST)/OhMyTodo-v$(VERSION)-macOS.zip
 	@echo "已生成分发包: $(DIST)/OhMyTodo-v$(VERSION)-macOS.zip"
 	@shasum -a 256 $(DIST)/OhMyTodo-v$(VERSION)-macOS.zip
+
+MAC_ARCHIVE := $(DERIVED)/OhMyTodo.xcarchive
+
+mac-archive: generate
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -destination "generic/platform=macOS" -derivedDataPath $(DERIVED) -archivePath $(MAC_ARCHIVE) -allowProvisioningUpdates archive
+
+mac-validate: mac-archive
+	python3 scripts/validate_mac_archive.py "$(MAC_ARCHIVE)"
+
+# Upload the verified Mac build, leaving version selection and review to App Store Connect.
+mac-testflight: mac-validate
+	xcodebuild -exportArchive -archivePath $(MAC_ARCHIVE) -exportOptionsPlist Config/ExportOptions-AppStore.plist -exportPath $(DIST)/macos -allowProvisioningUpdates
 
 ios-build: generate
 	xcodebuild -project $(PROJECT) -scheme $(IOS_SCHEME) -destination "$(IOS_DESTINATION)" -configuration Debug -derivedDataPath $(DERIVED) build

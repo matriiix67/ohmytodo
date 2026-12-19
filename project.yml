@@ -27,7 +27,8 @@ targets:
       properties:
         CFBundleDisplayName: OhMyTodo
         CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "4"
+        CFBundleVersion: "7"
+        ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.productivity
         NSHumanReadableCopyright: "Copyright © 2026 OhMyTodo."
         NSDocumentsFolderUsageDescription: "OhMyTodo 需要访问 iCloud 云盘以在您的 Mac 与 iPhone 之间同步待办列表。"
@@ -54,7 +55,13 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: OhMyTodo/OhMyTodo.entitlements
         COMBINE_HIDPI_IMAGES: YES
-        ENABLE_HARDENED_RUNTIME: NO
+      configs:
+        Debug:
+          # A debug or XCTest launch must never migrate an existing installation.
+          EXCLUDED_SOURCE_FILE_NAMES: container-migration.plist
+        Release:
+          ENABLE_APP_SANDBOX: YES
+          ENABLE_HARDENED_RUNTIME: YES
 
   OhMyTodoTests:
     type: bundle.unit-test
@@ -81,8 +88,8 @@ targets:
       path: OhMyTodoIOS/Info.plist
       properties:
         CFBundleDisplayName: OhMyTodo
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "6"
         ITSAppUsesNonExemptEncryption: false
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}

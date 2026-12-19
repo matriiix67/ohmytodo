@@ -37,6 +37,7 @@ struct OhMyTodoIOSApp: App {
     var body: some Scene {
         WindowGroup {
             IOSMainView(store: store, settings: settings)
+                .environment(\.locale, settings.language.locale)
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
                 .tint(settings.accentColor)
                 .onAppear {

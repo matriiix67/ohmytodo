@@ -14,6 +14,7 @@
 
 ## 核心特性
 
+- **双语界面**：在 Mac、iPhone 或 iPad 的设置顶部选择跟随系统、简体中文或 English。每台设备独立保存语言，待办和分组内容按原文同步。两种语言下都能输入「明天下午 3 点交设计稿」「Send the draft tomorrow at 3 PM」或「Stretch in 20 minutes」。
 - **极速增删改查与自然语言识别**：支持「明天 14:30 开会」「今晚 8点 复盘」「1小时后 喝水」等时间识别；输入回车创建、单击勾选完成、macOS 双击行内改名（iOS 轻点编辑）、删除后 4 秒内可一键撤销。
 - **自定义分组与双模式视图**：支持创建彩色待办分组、按分组筛选，以及在「按时间」与「按分组」两种组织模式间切换，分组随待办一起同步。
 - **设期即提醒，拒绝红点焦虑**：
@@ -126,6 +127,13 @@ make ios-install
 # iOS 归档，并上传到 App Store Connect / TestFlight（每次上传前先递增 project.yml 中的 CFBundleVersion）
 make ios-archive
 make ios-testflight
+
+# Mac App Store 归档和本地检查（不上传）
+make mac-archive
+make mac-validate
+
+# 上传 macOS 构建到 App Store Connect / TestFlight（不送审）
+make mac-testflight
 ```
 
 > 也可以直接用 Xcode 打开 [OhMyTodo.xcodeproj](OhMyTodo.xcodeproj) 后 `⌘ + R` 运行。
@@ -153,6 +161,7 @@ make ios-testflight
 ## 数据存储、隐私与权限说明
 
 - **纯本地优先，零遥测**：不联网收集任何统计数据，默认全部保存在本机 `Application Support/OhMyTodo/todos.json`（若遇到 JSON 异常会自动备份至 `todos.corrupt.<timestamp>.json`）。
+- Mac 签名 Release 版使用 App Sandbox。首次创建容器时，macOS 按 `container-migration.plist` 将旧版 `~/Library/Application Support/OhMyTodo` 移至容器内。升级前请退出旧版并另存一份备份，避免与未启用沙盒的本地版交替写入。Debug 和 `make install-unsigned` 继续使用原来的本地目录。
 - **通知权限**：在设有提醒或手动授权时申请系统通知权限；若曾拒绝权限，可在界面顶部提示条或「设置 → 通知与提醒」前往系统设置开启。
 - **iCloud 权限**：开启 iCloud 同步后使用个人 iCloud 共享容器（`iCloud.com.ohmytodo.app`）仅在用户自己的设备间同步待办数据。
 - 完整说明见 [隐私政策](PRIVACY.md)；App Store / TestFlight 发布素材见 [docs/app-store](docs/app-store/README.md)。

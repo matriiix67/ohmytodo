@@ -1,11 +1,40 @@
 import SwiftUI
 
-/// Frosted Liquid Glass todo card row with tactile checkbox, dynamic typography, and zero-reflow hover actions.
-struct TodoRowView: View {
+struct MacTodoRowTypography: Equatable {
+    let titleFont: Font
+    let pillFont: Font
+    let completedFont: Font
+    let metaFont: Font
+    let groupBadgeFont: Font
+    let checkboxIconSize: CGFloat
+    let checkboxFrameSize: CGFloat
+}
+
+struct TodoRowView: View, Equatable {
+    let language: AppLanguage
     let item: TodoItem
+    let group: TodoGroup?
+    let visualState: ReminderVisualState
     let isSelected: Bool
-    @Bindable var store: TodoStore
+    let isUrgentSoon: Bool
+    let reminderText: String?
+    let completedText: String?
+    let originalReminderText: String?
+    let accentColor: Color
+    let typography: MacTodoRowTypography
+    let availableGroups: [TodoGroup]
+    let editTriggerToken: Int
+    let datePickerTriggerToken: Int
     let settings: AppSettings
+
+    let onSelect: () -> Void
+    let onToggle: () -> Void
+    let onRename: (String) -> Void
+    let onUpdateReminder: (Date?) -> Void
+    let onSnooze: () -> Void
+    let onAssignGroup: (UUID?) -> Void
+    let onManageGroups: (() -> Void)?
+    let onDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering: Bool = false
@@ -13,25 +42,29 @@ struct TodoRowView: View {
     @State private var isEditingTitle: Bool = false
     @State private var editedTitle: String = ""
     @State private var isShowingDatePicker: Bool = false
+    @State private var isShowingGroupPicker: Bool = false
     @State private var checkboxBounce: Bool = false
     @FocusState private var isEditFieldFocused: Bool
 
-    private var visualState: ReminderVisualState {
-        TodoSorter.visualState(for: item, now: store.now)
-    }
-
-    private var checkboxIconSize: CGFloat {
-        min(max(22 * settings.fontScale, 18), 28)
-    }
-
-    private var isUrgentSoon: Bool {
-        guard !item.isCompleted, let reminderDate = item.reminderDate else { return false }
-        let diff = reminderDate.timeIntervalSince(store.now)
-        return diff > 0 && diff <= 3600
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.language == rhs.language
+            && lhs.item == rhs.item
+            && lhs.group == rhs.group
+            && lhs.visualState == rhs.visualState
+            && lhs.isSelected == rhs.isSelected
+            && lhs.isUrgentSoon == rhs.isUrgentSoon
+            && lhs.reminderText == rhs.reminderText
+            && lhs.completedText == rhs.completedText
+            && lhs.originalReminderText == rhs.originalReminderText
+            && lhs.accentColor == rhs.accentColor
+            && lhs.typography == rhs.typography
+            && lhs.availableGroups == rhs.availableGroups
+            && lhs.editTriggerToken == rhs.editTriggerToken
+            && lhs.datePickerTriggerToken == rhs.datePickerTriggerToken
     }
 
     private var showFloatingActions: Bool {
-        !isEditingTitle && (isHovering || isShowingDatePicker)
+        !isEditingTitle && (isHovering || isShowingDatePicker || isShowingGroupPicker)
     }
 
     var body: some View {
@@ -39,31 +72,29 @@ struct TodoRowView: View {
             Button {
                 HapticFeedback.perform(.generic)
                 checkboxBounce = true
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                    store.toggleCompletion(id: item.id)
-                }
+                onToggle()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
                     checkboxBounce = false
                 }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: checkboxIconSize, weight: .medium))
+                    .font(.system(size: typography.checkboxIconSize, weight: .medium))
                     .foregroundStyle(checkboxColor)
                     .contentTransition(.symbolEffect(.replace))
                     .scaleEffect(checkboxBounce ? 1.18 : 1.0)
                     .animation(.spring(response: 0.22, dampingFraction: 0.62), value: checkboxBounce)
-                    .frame(width: max(26, checkboxIconSize + 4), height: max(26, checkboxIconSize + 4))
+                    .frame(width: typography.checkboxFrameSize, height: typography.checkboxFrameSize)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(item.isCompleted ? "标记为未完成 (⌘↩)" : "标记为已完成 (⌘↩)")
+            .help(item.isCompleted ? language.text("标记为未完成 (⌘↩)") : language.text("标记为已完成 (⌘↩)"))
 
             VStack(alignment: .leading, spacing: 5) {
                 if isEditingTitle {
                     TextField("待办标题", text: $editedTitle)
                         .textFieldStyle(.plain)
-                        .font(settings.font(size: 16, weight: .medium))
+                        .font(typography.titleFont)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(
@@ -72,7 +103,7 @@ struct TodoRowView: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(settings.accentColor.opacity(0.85), lineWidth: 1.2)
+                                .strokeBorder(accentColor.opacity(0.85), lineWidth: 1.2)
                         )
                         .focused($isEditFieldFocused)
                         .onSubmit {
@@ -89,7 +120,7 @@ struct TodoRowView: View {
                         }
                 } else {
                     Text(item.title)
-                        .font(settings.font(size: 16, weight: .medium))
+                        .font(typography.titleFont)
                         .strikethrough(item.isCompleted, color: titleInkColor)
                         .foregroundStyle(titleInkColor)
                         .lineLimit(2)
@@ -100,26 +131,45 @@ struct TodoRowView: View {
                         }
                 }
 
-                let activeGroup = (store.activeGroupFilter == .all && store.groupingMode != .byGroup)
-                    ? store.group(for: item.groupID)
-                    : nil
-
                 if item.isCompleted {
-                    completedMetadataRow(group: activeGroup)
-                } else if item.reminderDate != nil || activeGroup != nil {
+                    completedMetadataRow
+                } else if reminderText != nil || group != nil {
                     HStack(spacing: 6) {
-                        if let reminderDate = item.reminderDate {
+                        if let reminderText {
                             Button {
                                 isShowingDatePicker.toggle()
                             } label: {
-                                reminderPill(for: reminderDate)
+                                reminderPill(labelText: reminderText)
                             }
                             .buttonStyle(.plain)
                             .help("点击修改或清除提醒时间 (⌘T)")
                         }
 
-                        if let activeGroup {
-                            TodoGroupBadge(group: activeGroup, settings: settings)
+                        if let group {
+                            Button {
+                                isShowingGroupPicker.toggle()
+                            } label: {
+                                TodoGroupBadge(group: group, font: typography.groupBadgeFont)
+                            }
+                            .buttonStyle(.plain)
+                            .help(language.text("点击修改所属分组"))
+                            .popover(isPresented: $isShowingGroupPicker, arrowEdge: .bottom) {
+                                TodoGroupPickerPopover(
+                                    groups: availableGroups,
+                                    selectedGroupID: item.groupID,
+                                    settings: settings,
+                                    onSelect: { newGroupID in
+                                        onAssignGroup(newGroupID)
+                                        isShowingGroupPicker = false
+                                    },
+                                    onManageGroups: onManageGroups.map { callback in
+                                        {
+                                            isShowingGroupPicker = false
+                                            callback()
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -135,7 +185,7 @@ struct TodoRowView: View {
             isOverdue: visualState == .overdue,
             isDueToday: visualState == .dueToday,
             isCompleted: item.isCompleted,
-            accentColor: settings.accentColor
+            accentColor: accentColor
         )
         .overlay(alignment: .trailing) {
             if showFloatingActions {
@@ -160,32 +210,31 @@ struct TodoRowView: View {
         }
         .onTapGesture {
             if !isEditingTitle {
-                store.selectedTodoID = item.id
+                onSelect()
             }
         }
-        .onChange(of: store.editSelectedToken) { _, _ in
-            if isSelected && !isEditingTitle {
+        .onChange(of: editTriggerToken) { _, newToken in
+            if newToken > 0 && isSelected && !isEditingTitle {
                 beginEdit()
             }
         }
-        .onChange(of: store.datePickerSelectedToken) { _, _ in
-            if isSelected && !isEditingTitle {
+        .onChange(of: datePickerTriggerToken) { _, newToken in
+            if newToken > 0 && isSelected && !isEditingTitle {
                 isShowingDatePicker = true
             }
         }
         .popover(isPresented: $isShowingDatePicker, arrowEdge: .trailing) {
             DatePickerPopover(
                 currentDate: item.reminderDate,
-                now: store.now,
-                settings: settings
-            ) { newDate in
-                store.updateReminder(id: item.id, date: newDate)
-            }
+                now: Date(),
+                settings: settings,
+                onSelect: onUpdateReminder
+            )
         }
         .contextMenu {
-            Button(item.isCompleted ? "标记为未完成" : "标记为已完成") {
+            Button(item.isCompleted ? language.text("标记为未完成") : language.text("标记为已完成")) {
                 HapticFeedback.perform(.generic)
-                store.toggleCompletion(id: item.id)
+                onToggle()
             }
             Button("编辑标题") {
                 beginEdit()
@@ -196,34 +245,34 @@ struct TodoRowView: View {
             if !item.isCompleted && item.reminderDate != nil {
                 Button("推迟 10 分钟") {
                     HapticFeedback.perform(.alignment)
-                    store.snooze(id: item.id, minutes: 10)
+                    onSnooze()
                 }
             }
             if item.reminderDate != nil {
                 Button("清除提醒时间") {
-                    store.updateReminder(id: item.id, date: nil)
+                    onUpdateReminder(nil)
                 }
             }
-            if !store.groups.isEmpty {
+            if !availableGroups.isEmpty {
                 Menu("移动到分组") {
                     Button {
-                        store.assignGroup(todoID: item.id, groupID: nil)
+                        onAssignGroup(nil)
                     } label: {
-                        if store.group(for: item.groupID) == nil {
+                        if availableGroups.contains(where: { $0.id == item.groupID }) == false {
                             Label("未分组", systemImage: "checkmark")
                         } else {
                             Text("未分组")
                         }
                     }
                     Divider()
-                    ForEach(store.groups) { group in
+                    ForEach(availableGroups) { candidate in
                         Button {
-                            store.assignGroup(todoID: item.id, groupID: group.id)
+                            onAssignGroup(candidate.id)
                         } label: {
-                            if item.groupID == group.id {
-                                Label(group.name, systemImage: "checkmark")
+                            if item.groupID == candidate.id {
+                                Label(candidate.name, systemImage: "checkmark")
                             } else {
-                                Text(group.name)
+                                Text(candidate.name)
                             }
                         }
                     }
@@ -232,12 +281,10 @@ struct TodoRowView: View {
             Divider()
             Button("删除", role: .destructive) {
                 HapticFeedback.perform(.generic)
-                store.deleteTodo(id: item.id)
+                onDelete()
             }
         }
     }
-
-    // MARK: - Subviews
 
     private var dragPreview: some View {
         HStack(spacing: 8) {
@@ -256,7 +303,7 @@ struct TodoRowView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(settings.accentColor.opacity(0.38), lineWidth: 1)
+                .strokeBorder(accentColor.opacity(0.38), lineWidth: 1)
         )
     }
 
@@ -266,9 +313,7 @@ struct TodoRowView: View {
                 if visualState == .overdue && !item.isCompleted {
                     Button {
                         HapticFeedback.perform(.alignment)
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                            store.snooze(id: item.id, minutes: 10)
-                        }
+                        onSnooze()
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "clock.arrow.circlepath")
@@ -302,7 +347,7 @@ struct TodoRowView: View {
                 } label: {
                     Image(systemName: item.reminderDate == nil ? "calendar.badge.plus" : "calendar")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(item.reminderDate == nil ? Color.secondary : settings.accentColor)
+                        .foregroundStyle(item.reminderDate == nil ? Color.secondary : accentColor)
                         .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                 }
@@ -311,9 +356,7 @@ struct TodoRowView: View {
 
                 Button {
                     HapticFeedback.perform(.generic)
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                        store.deleteTodo(id: item.id)
-                    }
+                    onDelete()
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12.5, weight: .medium))
@@ -348,26 +391,24 @@ struct TodoRowView: View {
     }
 
     @ViewBuilder
-    private func completedMetadataRow(group: TodoGroup?) -> some View {
+    private var completedMetadataRow: some View {
         HStack(spacing: 6) {
-            if let completedAt = item.completedAt {
-                Text(TodoSorter.formatCompletedAt(completedAt, now: store.now))
-                    .font(settings.font(size: 12, weight: .regular, minSize: 11, maxSize: 14.5))
+            if let completedText {
+                Text(completedText)
+                    .font(typography.completedFont)
                     .foregroundStyle(.secondary)
             }
-            if let reminderDate = item.reminderDate {
-                Text("· 原提醒 \(TodoSorter.formatReminderDate(reminderDate, now: store.now))")
-                    .font(settings.font(size: 11.5, weight: .regular, minSize: 10.5, maxSize: 14))
+            if let originalReminderText {
+                Text(originalReminderText)
+                    .font(typography.metaFont)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
             if let group {
-                TodoGroupBadge(group: group, settings: settings)
+                TodoGroupBadge(group: group, font: typography.groupBadgeFont)
             }
         }
     }
-
-    // MARK: - Visual Styling
 
     private var titleInkColor: Color {
         if item.isCompleted {
@@ -378,7 +419,7 @@ struct TodoRowView: View {
 
     private var checkboxColor: Color {
         if item.isCompleted {
-            return settings.accentColor
+            return accentColor
         }
         if visualState == .overdue {
             return .red.opacity(0.88)
@@ -390,16 +431,14 @@ struct TodoRowView: View {
     }
 
     @ViewBuilder
-    private func reminderPill(for date: Date) -> some View {
-        let labelText = TodoSorter.formatRelativeReminder(date, now: store.now)
-
+    private func reminderPill(labelText: String) -> some View {
         let foreground: Color = switch visualState {
         case .overdue:
             .red
         case .dueToday:
             .orange
         case .upcoming:
-            settings.accentColor
+            accentColor
         case .completedWithDate, .none:
             .secondary
         }
@@ -410,7 +449,7 @@ struct TodoRowView: View {
         case .dueToday:
             .orange.opacity(0.15)
         case .upcoming:
-            settings.accentColor.opacity(0.13)
+            accentColor.opacity(0.13)
         case .completedWithDate, .none:
             Color(nsColor: .quaternaryLabelColor).opacity(0.25)
         }
@@ -426,7 +465,7 @@ struct TodoRowView: View {
             }
 
             Text(labelText)
-                .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15))
+                .font(typography.pillFont)
                 .lineLimit(1)
         }
         .foregroundStyle(foreground)
@@ -438,8 +477,6 @@ struct TodoRowView: View {
         )
     }
 
-    // MARK: - Editing
-
     private func beginEdit() {
         editedTitle = item.title
         isEditingTitle = true
@@ -447,7 +484,7 @@ struct TodoRowView: View {
     }
 
     private func commitEdit() {
-        store.renameTodo(id: item.id, newTitle: editedTitle)
+        onRename(editedTitle)
         isEditingTitle = false
     }
 

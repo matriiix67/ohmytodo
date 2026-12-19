@@ -167,23 +167,19 @@ final class TodoStoreSyncTests: XCTestCase {
         let okB = await storeB.setICloudSyncEnabled(true)
         XCTAssertTrue(okB)
 
-        // Both stores should now have both tasks, and storeB should reflect itemA in Dock badge & notifications
         XCTAssertEqual(Set(storeB.items.map(\.id)), Set([itemA.id, itemB.id]))
         XCTAssertEqual(storeB.badgeCount, 1)
         XCTAssertEqual(badgeB.latestCount, 1)
         XCTAssertTrue(notificationsB.syncedBatches.last?.contains(itemA.id) == true)
 
-        // Delete dated task on Mac A and push
         storeA.deleteTodo(id: itemA.id)
         await storeA.syncWithCloudNow()
 
-        // Sync Mac B -> deletion should propagate without resurrecting itemA, and badge should drop to 0
         await storeB.syncWithCloudNow()
         XCTAssertEqual(storeB.items.map(\.id), [itemB.id])
         XCTAssertEqual(storeB.badgeCount, 0)
         XCTAssertEqual(badgeB.latestCount, 0)
 
-        // Disabling sync preserves local items cleanly
         _ = await storeB.setICloudSyncEnabled(false)
         XCTAssertEqual(storeB.syncState, .disabled)
         XCTAssertEqual(storeB.items.map(\.id), [itemB.id])
@@ -218,7 +214,6 @@ final class TodoStoreSyncTests: XCTestCase {
 
         await gatedCloud.waitForFirstWriteToStart()
 
-        // Mutate locally while first write is still in flight
         let second = gatedStore.addTodo(title: "同步途中新增", reminderDate: nil)!
         await gatedStore.syncWithCloudNow()
 
@@ -247,7 +242,6 @@ final class TodoStoreSyncTests: XCTestCase {
             UserDefaults.standard.removePersistentDomain(forName: suiteName)
         }
 
-        // Sub-millisecond reminder date still compares cleanly after JSON round-trip
         let reminder = Date(timeIntervalSince1970: 1_796_200_000.4567)
         _ = store.addTodo(title: "不重复写入", reminderDate: reminder)
 
@@ -363,6 +357,160 @@ final class TodoStoreSyncTests: XCTestCase {
         XCTAssertEqual(storeA.items.map(\.id), [task.id])
         XCTAssertEqual(storeB.items.map(\.id), [task.id])
     }
+
+    func testEvictedPlaceholderDoesNotOverwriteCloudAndMergesCompactOnceDownloaded() async throws {
+        let syncDir = cloudRootDir.appendingPathComponent("OhMyTodo", isDirectory: true)
+        try FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
+        let cloudFile = syncDir.appendingPathComponent("todos.json")
+        let placeholderFile = ICloudDriveSyncService.placeholderURL(for: cloudFile)
+        try Data("placeholder".utf8).write(to: placeholderFile)
+
+        let localTask = storeB.addTodo(title: "离线新增任务")!
+        let enabled = await storeB.setICloudSyncEnabled(true)
+        XCTAssertTrue(enabled)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cloudFile.path))
+        XCTAssertEqual(storeB.syncState, .syncing)
+
+        let remoteTask = TodoItem(title: "云端已有任务", createdAt: Date().addingTimeInterval(-60), updatedAt: Date().addingTimeInterval(-60))
+        let remoteSnapshot = TodoDataSnapshot(version: 2, items: [remoteTask], groups: [])
+        let remoteData = try JSONTodoPersistence.makeEncoder(prettyPrinted: false).encode(remoteSnapshot)
+        try remoteData.write(to: cloudFile, options: .atomic)
+        try FileManager.default.removeItem(at: placeholderFile)
+
+        await storeB.syncWithCloudNow()
+        XCTAssertEqual(Set(storeB.items.map(\.id)), Set([localTask.id, remoteTask.id]))
+        if case .synced = storeB.syncState {} else {
+            XCTFail("Expected synced state after placeholder download finished")
+        }
+
+        let mergedCloudRaw = try String(contentsOf: cloudFile, encoding: .utf8)
+        XCTAssertFalse(mergedCloudRaw.contains("\n  "))
+    }
+
+    func testPlaceholderTimeoutTransitionsToUnavailableAndConcurrentResyncIsNotDropped() async throws {
+        let raceCloud = PlaceholderRaceCloudSyncService(
+            downloadedSnapshot: TodoDataSnapshot(
+                version: 2,
+                items: [TodoItem(title: "下载刚完成")],
+                groups: []
+            )
+        )
+        let suiteRace = "com.ohmytodo.placeholder.race.\(UUID().uuidString)"
+        let raceStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("race/todos.json")),
+            notificationService: SyncTestNotificationService(),
+            dockBadgeService: SyncTestDockBadgeService(),
+            cloudSyncService: raceCloud,
+            userDefaults: UserDefaults(suiteName: suiteRace)!,
+            autoStart: false,
+            placeholderTimeoutSeconds: 5.0
+        )
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteRace) }
+
+        let enableTask = Task { await raceStore.setICloudSyncEnabled(true) }
+        await raceCloud.waitForPlaceholderRead()
+        let followupTask = Task { await raceStore.syncWithCloudNow() }
+        try? await Task.sleep(for: .milliseconds(20))
+        raceCloud.finishDownloadAndReleaseFirstRead()
+        _ = await enableTask.value
+        await followupTask.value
+
+        XCTAssertEqual(raceStore.items.map(\.title), ["下载刚完成"])
+        if case .synced = raceStore.syncState {} else {
+            XCTFail("Expected concurrent resync during placeholder read to merge immediately")
+        }
+
+        let syncDir = cloudRootDir.appendingPathComponent("OfflineCloud/OhMyTodo", isDirectory: true)
+        try FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
+        let offlinePlaceholder = ICloudDriveSyncService.placeholderURL(for: syncDir.appendingPathComponent("todos.json"))
+        try Data("placeholder".utf8).write(to: offlinePlaceholder)
+
+        let suiteTimeout = "com.ohmytodo.placeholder.timeout.\(UUID().uuidString)"
+        let offlineStore = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("offline/todos.json")),
+            notificationService: SyncTestNotificationService(),
+            dockBadgeService: SyncTestDockBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: cloudRootDir.appendingPathComponent("OfflineCloud", isDirectory: true)),
+            userDefaults: UserDefaults(suiteName: suiteTimeout)!,
+            autoStart: false,
+            placeholderTimeoutSeconds: 0.12
+        )
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteTimeout) }
+
+        let offlineEnabled = await offlineStore.setICloudSyncEnabled(true)
+        XCTAssertTrue(offlineEnabled)
+        XCTAssertEqual(offlineStore.syncState, .syncing)
+
+        try? await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(
+            offlineStore.syncState,
+            .unavailable("正在等待 iCloud 下载云端数据，请检查网络连接")
+        )
+    }
+}
+
+private final class PlaceholderRaceCloudSyncService: CloudSyncServiceProtocol, @unchecked Sendable {
+    var isAvailable: Bool { true }
+    var syncDirectoryURL: URL? { nil }
+    var syncFileURL: URL? { nil }
+
+    @MainActor private let downloadedSnapshot: TodoDataSnapshot
+    @MainActor private var isDownloaded = false
+    @MainActor private var firstReadStarted = false
+    @MainActor private var firstReadReleased = false
+    @MainActor private var startedContinuation: CheckedContinuation<Void, Never>?
+    @MainActor private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    init(downloadedSnapshot: TodoDataSnapshot) {
+        self.downloadedSnapshot = downloadedSnapshot
+    }
+
+    func readRemoteRecords() async throws -> [TodoItem]? { nil }
+    func writeRemoteRecords(_ records: [TodoItem]) async throws {}
+    func writeRemoteSnapshot(_ snapshot: TodoDataSnapshot) async throws {}
+
+    func readRemoteSnapshotOutcome() async throws -> CloudRemoteReadOutcome {
+        let alreadyDownloaded = await MainActor.run { () -> Bool in
+            if isDownloaded { return true }
+            firstReadStarted = true
+            startedContinuation?.resume()
+            startedContinuation = nil
+            return false
+        }
+        if alreadyDownloaded {
+            return await MainActor.run { .available(downloadedSnapshot) }
+        }
+        await withCheckedContinuation { continuation in
+            Task { @MainActor in
+                if self.firstReadReleased {
+                    continuation.resume()
+                } else {
+                    self.releaseContinuation = continuation
+                }
+            }
+        }
+        return .downloadingPlaceholder
+    }
+
+    @MainActor
+    func waitForPlaceholderRead() async {
+        if firstReadStarted { return }
+        await withCheckedContinuation { continuation in
+            startedContinuation = continuation
+        }
+    }
+
+    @MainActor
+    func finishDownloadAndReleaseFirstRead() {
+        isDownloaded = true
+        firstReadReleased = true
+        releaseContinuation?.resume()
+        releaseContinuation = nil
+    }
+
+    @MainActor func startMonitoring(onRemoteChange: @escaping @MainActor () -> Void) {}
+    @MainActor func stopMonitoring() {}
 }
 
 private final class SpySnapshotCloudSyncService: CloudSyncServiceProtocol, @unchecked Sendable {

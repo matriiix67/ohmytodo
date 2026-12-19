@@ -37,6 +37,7 @@ struct OhMyTodoApp: App {
     var body: some Scene {
         Window("OhMyTodo", id: "main") {
             MainWindowView(store: store, settings: settings, appDelegate: appDelegate)
+                .environment(\.locale, settings.language.locale)
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
                 .tint(settings.accentColor)
                 .onAppear {
@@ -48,26 +49,30 @@ struct OhMyTodoApp: App {
         .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(replacing: .help) {
+                Link(settings.language.text("OhMyTodo 反馈与支持"), destination: AppLinks.support)
+                Link(settings.language.text("隐私政策"), destination: AppLinks.privacyPolicy)
+            }
             CommandGroup(replacing: .newItem) {
-                Button("新建待办") {
+                Button(settings.language.text("新建待办")) {
                     store.requestQuickAddFocus()
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }
             CommandGroup(after: .pasteboard) {
-                Button("编辑选中待办") {
+                Button(settings.language.text("编辑选中待办")) {
                     store.requestEditSelected()
                 }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(store.selectedTodoID == nil)
 
-                Button("修改提醒时间") {
+                Button(settings.language.text("修改提醒时间")) {
                     store.requestDatePickerSelected()
                 }
                 .keyboardShortcut("t", modifiers: .command)
                 .disabled(store.selectedTodoID == nil)
 
-                Button("切换完成状态") {
+                Button(settings.language.text("切换完成状态")) {
                     if let selectedID = store.selectedTodoID {
                         store.toggleCompletion(id: selectedID)
                     }
@@ -75,7 +80,7 @@ struct OhMyTodoApp: App {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(store.selectedTodoID == nil)
 
-                Button("删除选中待办") {
+                Button(settings.language.text("删除选中待办")) {
                     if let selectedID = store.selectedTodoID {
                         store.deleteTodo(id: selectedID)
                     }
@@ -85,43 +90,43 @@ struct OhMyTodoApp: App {
 
                 Divider()
 
-                Button("撤销上次删除") {
-                    store.undoLastDeletion()
+                Button(settings.language.text("撤销上次操作")) {
+                    store.undoLastAction()
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(store.undoBannerMessage == nil)
             }
-            CommandMenu("列表") {
-                Button("搜索待办") {
+            CommandMenu(settings.language.text("列表")) {
+                Button(settings.language.text("搜索待办")) {
                     store.requestSearchFocus()
                 }
                 .keyboardShortcut("f", modifiers: .command)
 
                 Divider()
 
-                Button("全部待办") {
+                Button(settings.language.text("全部待办")) {
                     store.activeFilter = .all
                 }
                 .keyboardShortcut("1", modifiers: .command)
 
-                Button("今日聚焦") {
+                Button(settings.language.text("今日聚焦")) {
                     store.activeFilter = .today
                 }
                 .keyboardShortcut("2", modifiers: .command)
 
-                Button("日程安排") {
+                Button(settings.language.text("日程安排")) {
                     store.activeFilter = .scheduled
                 }
                 .keyboardShortcut("3", modifiers: .command)
 
                 Divider()
 
-                Button("展开/折叠已完成") {
+                Button(settings.language.text("展开/折叠已完成")) {
                     store.requestToggleCompletedSection()
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
 
-                Button("切换窗口置顶") {
+                Button(settings.language.text("切换窗口置顶")) {
                     settings.alwaysOnTop.toggle()
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
@@ -136,6 +141,7 @@ struct OhMyTodoApp: App {
 
         MenuBarExtra(isInserted: $settings.showMenuBarIcon) {
             MenuBarPopoverView(store: store, settings: settings, appDelegate: appDelegate)
+                .environment(\.locale, settings.language.locale)
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
                 .tint(settings.accentColor)
                 .onAppear {

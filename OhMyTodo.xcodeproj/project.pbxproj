@@ -13,6 +13,7 @@
 		13DC2DB04D98189938E27D14 /* NoOpServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12796699732718289966D92A /* NoOpServices.swift */; };
 		1A3121E40A8B4FD410DF810F /* TodoPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEA13F0DCC047815EA6885E /* TodoPersistenceTests.swift */; };
 		1B4C06C2E05E741D208E27DD /* OhMyTodoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7C180460938A7F4ED6A070F /* OhMyTodoApp.swift */; };
+		1BF06CF109BE76F13CFC4E7D /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = BC8D3BF5E38EEA98D7CF464D /* Localizable.strings */; };
 		1E748A6854026BF5C9EE3012 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A94C7B64B55DFCC6FB51588 /* SettingsView.swift */; };
 		20757513EC91137D968CE035 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 83A51F56F820BBCA7AFEE2D2 /* PrivacyInfo.xcprivacy */; };
 		2559BAC4DFDF2E24797D4262 /* TodoPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BBB2473EC7CD80C35DFA5CC /* TodoPersistence.swift */; };
@@ -44,11 +45,13 @@
 		73C3A458087D53DFC46DA00A /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC95889A9B0E25E725CF5BE /* MainWindowView.swift */; };
 		747ED40F63EDA3620CB82E4B /* TodoSorter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E166FCB1049A487FB550D518 /* TodoSorter.swift */; };
 		7480876E03CF0A36B3D1EB3F /* SmartDateParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */; };
+		767AD2C3003ACDBFDE26FCF4 /* container-migration.plist in Resources */ = {isa = PBXBuildFile; fileRef = 9F28F143ECBBE1EE5C995BFB /* container-migration.plist */; };
 		82DA01FC6FE0C1354BF6EF6D /* IOSQuickAddBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD18E5645B5B2AA2B579DB1 /* IOSQuickAddBar.swift */; };
 		8473BFC9C887EAE10023AE18 /* TodoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545AFE87C9027E8FC68046EA /* TodoStore.swift */; };
 		8509671ACE7196D0E9582C4A /* MenuBarPopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A3FCB164AEF2ED429B2C2D1 /* MenuBarPopoverView.swift */; };
 		8A6CD4DA816C19924D5C1CD8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2F4F8C64F82153F2784E85B9 /* Assets.xcassets */; };
 		94D257F20AC21C819D67CBD2 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 044E726C783BC661742DD4BC /* NotificationService.swift */; };
+		9AA46B6CC6AB347ED098865E /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CF1065F32EAB7A2AF9F9A4D /* AppLanguage.swift */; };
 		A151030EB0493E26C70DEE30 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F2DF375E4BD66254276D5DEA /* PrivacyInfo.xcprivacy */; };
 		A38D3B430A8FE33FC922EE94 /* QuickAddBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D807E953E09385421D03089 /* QuickAddBar.swift */; };
 		A5B368B780BB51AFD29B7183 /* IOSDatePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B0C94E8FC7391DD00D487B /* IOSDatePickerSheet.swift */; };
@@ -62,10 +65,13 @@
 		C6A7CC5C1F841456DBF756E9 /* IOSSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B8342299ABA175E492DC5B /* IOSSettingsView.swift */; };
 		CB0E9F4914D7F6CCFA9412C0 /* AppSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C45D28DB2CA64B2C3FD99FBF /* AppSettingsTests.swift */; };
 		CB381B1B3B36579B2DCF0159 /* DatePickerPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8BBC866804A9F1F647EC67F /* DatePickerPopover.swift */; };
+		D20CE33661FA3B5F64CD4AB6 /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CF1065F32EAB7A2AF9F9A4D /* AppLanguage.swift */; };
 		D23AA890B93E98077181482F /* IOSAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B141985D755500304D785834 /* IOSAppDelegate.swift */; };
 		E1A3A81E6CBDE9567045290B /* IOSMainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C61D53245B7D8B2DAD5AEDBF /* IOSMainView.swift */; };
+		E33F1656AD97B7C7A666E139 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = BC8D3BF5E38EEA98D7CF464D /* Localizable.strings */; };
 		E4E59D93CEB713A08BA902A2 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC77131109E5AB0ADFADB1F5 /* AppDelegate.swift */; };
 		E9DD290328DFAE72AEB3A873 /* OhMyTodoIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ED9D43D059CFCD9C5D7D6AA /* OhMyTodoIOSApp.swift */; };
+		F02D3DD49B5A026129CE6649 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0C1B18974AA3892BD72DAB1C /* InfoPlist.strings */; };
 		FA615F8C33C7746E2927CEB9 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 044E726C783BC661742DD4BC /* NotificationService.swift */; };
 		FF5A9AA5BB5EE5302154501B /* ICloudSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB51B58B88671D742D627A29 /* ICloudSyncService.swift */; };
 /* End PBXBuildFile section */
@@ -100,12 +106,14 @@
 		2A87BAB3191494693C67C4D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2F4F8C64F82153F2784E85B9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		41033EEA8F940643E76D5500 /* TodoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoItem.swift; sourceTree = "<group>"; };
+		495685BA3832A09FA4498196 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		4D2D1DCD3120E52C588F0FDC /* AppBadgeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBadgeService.swift; sourceTree = "<group>"; };
 		4D807E953E09385421D03089 /* QuickAddBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAddBar.swift; sourceTree = "<group>"; };
 		545AFE87C9027E8FC68046EA /* TodoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStore.swift; sourceTree = "<group>"; };
 		5A3FCB164AEF2ED429B2C2D1 /* MenuBarPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPopoverView.swift; sourceTree = "<group>"; };
 		5C4AE1D6AD31C90F65D7CFC4 /* IOSGroupManagerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSGroupManagerSheet.swift; sourceTree = "<group>"; };
 		5C8350890044448B648C4AE7 /* OhMyTodoIOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OhMyTodoIOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5CF1065F32EAB7A2AF9F9A4D /* AppLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguage.swift; sourceTree = "<group>"; };
 		5D85515EC2B885721013FC44 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		5EFF3076EE0F235BAC27C330 /* OhMyTodoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OhMyTodoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5F5297AC7D2FAE6B3C697AF4 /* TodoRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoRowView.swift; sourceTree = "<group>"; };
@@ -126,6 +134,7 @@
 		8FB55D92E187BE6D7A5D8194 /* TodoStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStoreTests.swift; sourceTree = "<group>"; };
 		9DEA13F0DCC047815EA6885E /* TodoPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoPersistenceTests.swift; sourceTree = "<group>"; };
 		9E6C55F60CAAB008FB96FC18 /* GlassBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassBackdrop.swift; sourceTree = "<group>"; };
+		9F28F143ECBBE1EE5C995BFB /* container-migration.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "container-migration.plist"; sourceTree = "<group>"; };
 		A54BF624AF88E37345690CC8 /* OhMyTodoIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OhMyTodoIOS.entitlements; sourceTree = "<group>"; };
 		B141985D755500304D785834 /* IOSAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSAppDelegate.swift; sourceTree = "<group>"; };
 		BDDD8BC0F25857D501479027 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
@@ -135,6 +144,7 @@
 		C61D53245B7D8B2DAD5AEDBF /* IOSMainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSMainView.swift; sourceTree = "<group>"; };
 		C8BBC866804A9F1F647EC67F /* DatePickerPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatePickerPopover.swift; sourceTree = "<group>"; };
 		CB51B58B88671D742D627A29 /* ICloudSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSyncService.swift; sourceTree = "<group>"; };
+		CCC51950895C1A59A99F62F4 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartDateParser.swift; sourceTree = "<group>"; };
 		D7C180460938A7F4ED6A070F /* OhMyTodoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OhMyTodoApp.swift; sourceTree = "<group>"; };
 		DC77131109E5AB0ADFADB1F5 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -142,10 +152,20 @@
 		E8E33B7F1F2FBADCF5A356D9 /* SettingsSharedComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSharedComponents.swift; sourceTree = "<group>"; };
 		EFA99BE86CD60AE7D177F45F /* IOSTodoEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSTodoEditSheet.swift; sourceTree = "<group>"; };
 		F2DF375E4BD66254276D5DEA /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F655D377661C9E53C0EF0C8F /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		FCF5B8198859EE4113B36040 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		FD91459014A501A12129E969 /* SmartDateParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartDateParserTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		025468BF7E9F3A89A9273A36 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				0C1B18974AA3892BD72DAB1C /* InfoPlist.strings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		2DE4509F28FA07854A56ABD8 /* Config */ = {
 			isa = PBXGroup;
 			children = (
@@ -222,6 +242,7 @@
 			isa = PBXGroup;
 			children = (
 				BE33AB6CB24EC016927816FA /* Models */,
+				766B83298CE9247C2BA2EA6D /* Resources */,
 				EE6FAC0C60F2553B39190D05 /* Services */,
 				46062187F3BC425002217374 /* Store */,
 				49A69F27E413138DFA9D021B /* Views */,
@@ -238,14 +259,24 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		766B83298CE9247C2BA2EA6D /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BC8D3BF5E38EEA98D7CF464D /* Localizable.strings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		87994EEB3D40580A667B8252 /* OhMyTodo */ = {
 			isa = PBXGroup;
 			children = (
 				02C530B0C82A67D048B1B546 /* Assets.xcassets */,
+				9F28F143ECBBE1EE5C995BFB /* container-migration.plist */,
 				13964B71D1A8B7A4462304A8 /* Info.plist */,
 				8AD982D4B9DDBA47E000922F /* OhMyTodo.entitlements */,
 				83A51F56F820BBCA7AFEE2D2 /* PrivacyInfo.xcprivacy */,
 				F9003906DBC22018657D43FD /* App */,
+				025468BF7E9F3A89A9273A36 /* Resources */,
 				315E28449BB617E721A57DD0 /* Services */,
 				5628D9B7947BAF5C9FEA776E /* Views */,
 			);
@@ -290,6 +321,7 @@
 		BE33AB6CB24EC016927816FA /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				5CF1065F32EAB7A2AF9F9A4D /* AppLanguage.swift */,
 				1D45548FB9FFCB88088BB6A4 /* AppLinks.swift */,
 				5D85515EC2B885721013FC44 /* AppSettings.swift */,
 				D50AC8DFB22C94787752F5E5 /* SmartDateParser.swift */,
@@ -438,6 +470,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
+				en,
 				"zh-Hans",
 			);
 			mainGroup = 50C7E800ED808820C149261A;
@@ -461,7 +494,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A6E91B4EA23D3447F99C1D9 /* Assets.xcassets in Resources */,
+				F02D3DD49B5A026129CE6649 /* InfoPlist.strings in Resources */,
+				1BF06CF109BE76F13CFC4E7D /* Localizable.strings in Resources */,
 				20757513EC91137D968CE035 /* PrivacyInfo.xcprivacy in Resources */,
+				767AD2C3003ACDBFDE26FCF4 /* container-migration.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -470,6 +506,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8A6CD4DA816C19924D5C1CD8 /* Assets.xcassets in Resources */,
+				E33F1656AD97B7C7A666E139 /* Localizable.strings in Resources */,
 				A151030EB0493E26C70DEE30 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -490,6 +527,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3702ECE20C5E1120CB958BA4 /* AppBadgeService.swift in Sources */,
+				9AA46B6CC6AB347ED098865E /* AppLanguage.swift in Sources */,
 				AF7759AAD695F77C61D0F51E /* AppLinks.swift in Sources */,
 				BBACD614C2A0963B1A9CBDA1 /* AppSettings.swift in Sources */,
 				0E580ECB2040B355EAC314EE /* GlassBackdrop.swift in Sources */,
@@ -536,6 +574,7 @@
 			files = (
 				57FF4228572F3E1FE6669D07 /* AppBadgeService.swift in Sources */,
 				E4E59D93CEB713A08BA902A2 /* AppDelegate.swift in Sources */,
+				D20CE33661FA3B5F64CD4AB6 /* AppLanguage.swift in Sources */,
 				4E96341CDDB052052D7534B2 /* AppLinks.swift in Sources */,
 				040B7135C33D74915E9A2827 /* AppSettings.swift in Sources */,
 				CB381B1B3B36579B2DCF0159 /* DatePickerPopover.swift in Sources */,
@@ -577,6 +616,27 @@
 		};
 /* End PBXTargetDependency section */
 
+/* Begin PBXVariantGroup section */
+		0C1B18974AA3892BD72DAB1C /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F655D377661C9E53C0EF0C8F /* en */,
+				CCC51950895C1A59A99F62F4 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		BC8D3BF5E38EEA98D7CF464D /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				FCF5B8198859EE4113B36040 /* en */,
+				495685BA3832A09FA4498196 /* zh-Hans */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
 /* Begin XCBuildConfiguration section */
 		0C3EF88EE4E7E92DCBA1C250 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -585,7 +645,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = OhMyTodo/OhMyTodo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OhMyTodo/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -641,7 +702,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = OhMyTodo/OhMyTodo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				ENABLE_HARDENED_RUNTIME = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "container-migration.plist";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OhMyTodo/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

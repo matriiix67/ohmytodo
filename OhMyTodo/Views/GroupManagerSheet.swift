@@ -1,7 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Liquid Glass modal sheet for creating, renaming, recoloring, and deleting macOS todo groups.
 struct GroupManagerSheet: View {
     @Bindable var store: TodoStore
     let settings: AppSettings
@@ -23,6 +22,7 @@ struct GroupManagerSheet: View {
     var body: some View {
         ZStack {
             AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
+                .equatable()
 
             VStack(spacing: 0) {
                 headerBar
@@ -38,16 +38,23 @@ struct GroupManagerSheet: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
                 }
+                .safeAreaInset(edge: .bottom) {
+                    MacUndoToastView(store: store, settings: settings)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: store.undoBannerMessage != nil)
+                }
             }
         }
         .frame(width: 420, height: 480)
+        .environment(\.locale, settings.language.locale)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .onAppear {
             isNewNameFocused = true
         }
         .alert(
-            "删除分组「\(deletingGroup?.name ?? "")」？",
+            settings.language.text("删除分组「%@」？", deletingGroup?.name ?? ""),
             isPresented: Binding(
                 get: { deletingGroup != nil },
                 set: { isPresented in
@@ -148,7 +155,7 @@ struct GroupManagerSheet: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                Text("\(store.groups.count) 个")
+                Text(settings.language.text("%lld 个", store.groups.count))
                     .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
@@ -324,7 +331,7 @@ struct GroupManagerSheet: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help(colorOption.label)
+                .help(LocalizedStringKey(colorOption.label))
             }
             Spacer(minLength: 0)
         }

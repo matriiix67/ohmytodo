@@ -5,7 +5,6 @@ import UIKit
 #endif
 import SwiftUI
 
-/// Lightweight cross-platform haptic feedback guarded against XCTest side effects.
 enum HapticFeedback {
     enum Style {
         case generic
@@ -42,7 +41,6 @@ enum HapticFeedback {
     }
 }
 
-/// Ambient translucent backdrop giving macOS 26 and iOS 26 Liquid Glass controls rich depth in both Light and Dark modes.
 struct AmbientGlassBackdrop: View, Equatable {
     var accentTheme: AccentTheme = .blue
     var style: GlassBackdropStyle = .vivid
@@ -82,92 +80,159 @@ struct AmbientGlassBackdrop: View, Equatable {
             }
 
             if style != .subtle {
-                GeometryReader { proxy in
-                    let w = proxy.size.width
-                    let h = proxy.size.height
-                    let primaryOpacity = glowOpacityPrimary
-                    let secondaryOpacity = glowOpacitySecondary
-
-                    let circle1Size = max(w, 320) * 0.85
-                    let circle2Size = max(w, 300) * 0.78
-                    let circle3Size = max(w, 280) * 0.72
-
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        accentColor.opacity(primaryOpacity),
-                                        .clear
-                                    ],
-                                    center: .center,
-                                    startRadius: 10,
-                                    endRadius: circle1Size * 0.5
-                                )
-                            )
-                            .frame(width: circle1Size, height: circle1Size)
-                            .offset(x: -w * 0.28, y: -h * 0.30)
-
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        accentTheme.secondaryGlowColor.opacity(secondaryOpacity),
-                                        .clear
-                                    ],
-                                    center: .center,
-                                    startRadius: 10,
-                                    endRadius: circle2Size * 0.5
-                                )
-                            )
-                            .frame(width: circle2Size, height: circle2Size)
-                            .offset(x: w * 0.32, y: h * 0.18)
-
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        accentTheme.tertiaryGlowColor.opacity(secondaryOpacity),
-                                        .clear
-                                    ],
-                                    center: .center,
-                                    startRadius: 10,
-                                    endRadius: circle3Size * 0.5
-                                )
-                            )
-                            .frame(width: circle3Size, height: circle3Size)
-                            .offset(x: -w * 0.22, y: h * 0.36)
-                    }
-                    .frame(width: w, height: h)
-                    .drawingGroup()
-                    .allowsHitTesting(false)
-                }
+                Image(
+                    nsImage: MacBackdropCache.image(
+                        accentTheme: accentTheme,
+                        style: style,
+                        isDark: colorScheme == .dark
+                    )
+                )
+                .resizable()
+                .interpolation(.medium)
             }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
         #endif
     }
+}
 
-    private var glowOpacityPrimary: Double {
-        switch (style, colorScheme) {
-        case (.vivid, .dark): return 0.20
-        case (.vivid, _): return 0.13
-        case (.frosted, .dark): return 0.11
-        case (.frosted, _): return 0.07
-        case (.subtle, _): return 0.0
-        }
+#if os(macOS)
+@MainActor
+enum MacBackdropCache {
+    private struct Key: Hashable {
+        let accentTheme: AccentTheme
+        let style: GlassBackdropStyle
+        let isDark: Bool
     }
 
-    private var glowOpacitySecondary: Double {
-        switch (style, colorScheme) {
-        case (.vivid, .dark): return 0.14
-        case (.vivid, _): return 0.09
-        case (.frosted, .dark): return 0.07
-        case (.frosted, _): return 0.045
-        case (.subtle, _): return 0.0
+    private static var cache: [Key: NSImage] = [:]
+
+    static func image(
+        accentTheme: AccentTheme,
+        style: GlassBackdropStyle,
+        isDark: Bool
+    ) -> NSImage {
+        let key = Key(accentTheme: accentTheme, style: style, isDark: isDark)
+        if let existing = cache[key] {
+            return existing
         }
+
+        let width = 240
+        let height = 320
+        let size = NSSize(width: width, height: height)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ),
+        let graphicsContext = NSGraphicsContext(bitmapImageRep: rep) else {
+            return NSImage(size: size)
+        }
+
+        let drawBlock = {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = graphicsContext
+            defer { NSGraphicsContext.restoreGraphicsState() }
+
+            let ctx = graphicsContext.cgContext
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let w = CGFloat(width)
+            let h = CGFloat(height)
+            ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+
+            guard style != .subtle else { return }
+
+            let primaryAlpha: CGFloat = switch (style, isDark) {
+            case (.vivid, true): 0.20
+            case (.vivid, false): 0.13
+            case (.frosted, true): 0.11
+            case (.frosted, false): 0.07
+            case (.subtle, _): 0.0
+            }
+            let secondaryAlpha: CGFloat = switch (style, isDark) {
+            case (.vivid, true): 0.14
+            case (.vivid, false): 0.09
+            case (.frosted, true): 0.07
+            case (.frosted, false): 0.045
+            case (.subtle, _): 0.0
+            }
+
+            let primaryColor = (NSColor(accentTheme.color).usingColorSpace(.sRGB) ?? .systemBlue)
+                .withAlphaComponent(primaryAlpha)
+            let secondaryColor = (NSColor(accentTheme.secondaryGlowColor).usingColorSpace(.sRGB) ?? .systemCyan)
+                .withAlphaComponent(secondaryAlpha)
+            let tertiaryColor = (NSColor(accentTheme.tertiaryGlowColor).usingColorSpace(.sRGB) ?? .systemIndigo)
+                .withAlphaComponent(secondaryAlpha)
+
+            drawRadialGlow(
+                in: ctx,
+                colorSpace: colorSpace,
+                color: primaryColor,
+                center: CGPoint(x: w * 0.22, y: h * 0.80),
+                radius: max(w, 320) * 0.85 * 0.5
+            )
+            drawRadialGlow(
+                in: ctx,
+                colorSpace: colorSpace,
+                color: secondaryColor,
+                center: CGPoint(x: w * 0.82, y: h * 0.32),
+                radius: max(w, 300) * 0.78 * 0.5
+            )
+            drawRadialGlow(
+                in: ctx,
+                colorSpace: colorSpace,
+                color: tertiaryColor,
+                center: CGPoint(x: w * 0.28, y: h * 0.14),
+                radius: max(w, 280) * 0.72 * 0.5
+            )
+        }
+
+        if let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua) {
+            appearance.performAsCurrentDrawingAppearance(drawBlock)
+        } else {
+            drawBlock()
+        }
+
+        let image = NSImage(size: size)
+        image.addRepresentation(rep)
+        cache[key] = image
+        return image
+    }
+
+    private static func drawRadialGlow(
+        in ctx: CGContext,
+        colorSpace: CGColorSpace,
+        color: NSColor,
+        center: CGPoint,
+        radius: CGFloat
+    ) {
+        let clear = color.withAlphaComponent(0.0).cgColor
+        guard let gradient = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [color.cgColor, clear] as CFArray,
+            locations: [0.0, 1.0]
+        ) else {
+            return
+        }
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 6,
+            endCenter: center,
+            endRadius: radius,
+            options: [.drawsBeforeStartLocation]
+        )
     }
 }
+#endif
 
 #if os(iOS)
 @MainActor
@@ -337,7 +402,6 @@ private enum IOSBackdropCache {
 }
 #endif
 
-/// Crisp translucent card surface avoiding vibrancy washout on nested todo text.
 struct GlassCardSurface: ViewModifier {
     let isHovering: Bool
     let isSelected: Bool
@@ -501,7 +565,6 @@ extension View {
     }
 }
 
-/// Animated 4-second countdown progress bar for the undo-deletion toast.
 struct UndoCountdownBar: View {
     let accentColor: Color
     @State private var remainingFraction: CGFloat = 1.0
@@ -538,7 +601,6 @@ extension TodoGroupColor {
     }
 }
 
-/// Compact colored group badge shared across macOS and iOS todo rows.
 struct TodoGroupBadge: View {
     let group: TodoGroup
     let font: Font
@@ -574,7 +636,6 @@ struct TodoGroupBadge: View {
 }
 
 #if os(macOS)
-/// Applies macOS floating window level when Always-on-Top is enabled.
 struct WindowLevelConfigurator: NSViewRepresentable {
     let alwaysOnTop: Bool
 

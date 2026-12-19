@@ -1,5 +1,33 @@
 import SwiftUI
 
+struct LanguagePicker: View {
+    @Bindable var settings: AppSettings
+    let store: TodoStore
+
+    var body: some View {
+        HStack {
+            Label("语言", systemImage: "globe")
+                .font(.system(size: 14, weight: .semibold))
+            Spacer()
+            Picker("语言", selection: $settings.language) {
+                Text("跟随系统").tag(AppLanguage.system)
+                Text(verbatim: "简体中文").tag(AppLanguage.simplifiedChinese)
+                Text(verbatim: "English").tag(AppLanguage.english)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassCardSurface(isHovering: false, isSelected: false, isOverdue: false,
+                          isCompleted: false, accentColor: settings.accentColor)
+        .onChange(of: settings.language) { _, language in
+            store.updateLanguage(language)
+        }
+    }
+}
+
 /// Shared section header used across macOS and iOS settings views.
 struct SettingsSectionTitle: View {
     let title: String
@@ -11,7 +39,7 @@ struct SettingsSectionTitle: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(accentColor)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 14, weight: .semibold))
         }
         .padding(.horizontal, 4)

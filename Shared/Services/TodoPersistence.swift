@@ -1,7 +1,6 @@
 import Foundation
 import os
 
-/// Persistence abstraction for storing and loading todo items and groups.
 protocol TodoPersistenceProtocol: Sendable {
     func load() throws -> [TodoItem]
     func save(_ items: [TodoItem]) throws
@@ -19,7 +18,6 @@ extension TodoPersistenceProtocol {
     }
 }
 
-/// JSON file persistence stored atomically under Application Support by default.
 final class JSONTodoPersistence: TodoPersistenceProtocol, Sendable {
     private static let logger = Logger(subsystem: "com.ohmytodo.app", category: "Persistence")
 
@@ -37,10 +35,9 @@ final class JSONTodoPersistence: TodoPersistenceProtocol, Sendable {
             .appendingPathComponent("todos.json")
     }
 
-    /// Creates a JSON encoder that preserves millisecond precision in ISO-8601 timestamps matching `TodoSyncMerger.milliseconds`.
-    static func makeEncoder() -> JSONEncoder {
+    static func makeEncoder(prettyPrinted: Bool = true) -> JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = prettyPrinted ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
             let totalMs = TodoSyncMerger.milliseconds(date)
@@ -53,7 +50,7 @@ final class JSONTodoPersistence: TodoPersistenceProtocol, Sendable {
                 formatted = String(baseString.dropLast()) + String(format: ".%03dZ", millis)
             } else {
                 formatted = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(
-                    Date(timeIntervalSince1970: Double(totalMs) / 1000.0)
+                    TodoSyncMerger.date(fromMilliseconds: totalMs)
                 )
             }
             try container.encode(formatted)
@@ -61,7 +58,6 @@ final class JSONTodoPersistence: TodoPersistenceProtocol, Sendable {
         return encoder
     }
 
-    /// Creates a JSON decoder supporting both fractional-second and legacy whole-second ISO-8601 timestamps.
     static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
@@ -81,7 +77,6 @@ final class JSONTodoPersistence: TodoPersistenceProtocol, Sendable {
         return decoder
     }
 
-    /// Decodes either v2 `TodoDataSnapshot` object or legacy v1 `[TodoItem]` array.
     static func decodeSnapshot(from data: Data) throws -> TodoDataSnapshot {
         let decoder = makeDecoder()
         if let snapshot = try? decoder.decode(TodoDataSnapshot.self, from: data) {

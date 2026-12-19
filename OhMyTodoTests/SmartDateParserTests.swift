@@ -87,6 +87,21 @@ final class SmartDateParserTests: XCTestCase {
         XCTAssertEqual(tomorrowEarlyMidnight?.reminderDate, makeDate(2026, 12, 3, 0, 0))
     }
 
+    func testChineseClockWithSpacesKeepsTheExplicitTime() {
+        let now = makeDate(2026, 12, 2, 14, 0)
+        let examples = [
+            ("明天下午 3 点交设计稿", "交设计稿", 3, 15, 0),
+            ("交设计稿 明天下午３ 点半", "交设计稿", 3, 15, 30),
+            ("今晚 8 点 15 分 取照片", "取照片", 2, 20, 15),
+            ("下午 3 点 2 号会议室", "2 号会议室", 2, 15, 0)
+        ]
+        for (input, title, day, hour, minute) in examples {
+            let result = SmartDateParser.parse(input, now: now, calendar: calendar)
+            XCTAssertEqual(result?.cleanedTitle, title, input)
+            XCTAssertEqual(result?.reminderDate, makeDate(2026, 12, day, hour, minute), input)
+        }
+    }
+
     func testStandaloneClockRollsOverIfPassedToday() {
         let now = makeDate(2026, 12, 2, 14, 0)
 
@@ -101,6 +116,39 @@ final class SmartDateParserTests: XCTestCase {
         let fullWidth = SmartDateParser.parse("１８：３０ 健身", now: now, calendar: calendar)
         XCTAssertEqual(fullWidth?.cleanedTitle, "健身")
         XCTAssertEqual(fullWidth?.reminderDate, makeDate(2026, 12, 2, 18, 30))
+    }
+
+    func testEnglishRemindersAtEitherEnd() {
+        let now = makeDate(2026, 12, 2, 14, 0)
+        let examples = [
+            ("Call Alex tomorrow at 3 pm", "Call Alex", 3, 15, 0),
+            ("Tomorrow 2:30 PM, send the draft", "send the draft", 3, 14, 30),
+            ("Send the draft tomorrow at 3 PM", "Send the draft", 3, 15, 0),
+            ("Pick up photos at 6:15pm", "Pick up photos", 2, 18, 15),
+            ("At 12 AM check in", "check in", 3, 0, 0),
+            ("Lunch tomorrow at 12 pm", "Lunch", 3, 12, 0),
+            ("Tonight read a book", "read a book", 2, 21, 0),
+            ("In 20 minutes stretch", "stretch", 2, 14, 20),
+            ("Take a break in an hour", "Take a break", 2, 15, 0),
+            ("Review slides in 2 hrs", "Review slides", 2, 16, 0),
+            ("Call home tomorrow", "Call home", 3, 9, 0),
+            ("Plan lunch on Friday at 11:30", "Plan lunch", 4, 11, 30),
+            ("Next Monday at 9am standup", "standup", 7, 9, 0),
+            ("Buy tea at 10:00", "Buy tea", 3, 10, 0)
+        ]
+        for (input, title, day, hour, minute) in examples {
+            let result = SmartDateParser.parse(input, now: now, calendar: calendar)
+            XCTAssertEqual(result?.cleanedTitle, title, input)
+            XCTAssertEqual(result?.reminderDate, makeDate(2026, 12, day, hour, minute), input)
+        }
+    }
+
+    func testEnglishParserDoesNotDiscardOrdinaryTextOrInvalidTimes() {
+        for input in ["Room 12", "Plan for 2027", "Meet at 25:00", "Tomorrow at 13 pm meet",
+                      "Review today’s notes", "Tomorrowland tickets", "Tomorrow at 3 pm",
+                      "Check in 0 minutes", "Walk in 240 hours", "Design at home", "Read chapter 3"] {
+            XCTAssertNil(SmartDateParser.parse(input), input)
+        }
     }
 
     func testNegativeAndNonDestructiveCasesReturnNil() {

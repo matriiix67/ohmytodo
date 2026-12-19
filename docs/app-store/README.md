@@ -1,5 +1,7 @@
 # OhMyTodo iOS：TestFlight 与 App Store 发布素材
 
+[iOS 1.1.1 双语版](ios-1.1.1/README.md) 和 [Mac 1.1.0 双语版](mac/README.md) 已于 2026 年 12 月 13 日送审。下方保留 iOS 首发版本的历史资料。
+
 本目录汇总在 App Store Connect 中发布 iOS 版本需要填写的全部内容，按填写位置分组，可直接复制粘贴。
 
 - 主语言：简体中文（zh-Hans），附英文（en-US）本地化

@@ -13,6 +13,7 @@ struct IOSTodoRowTypography: Equatable {
 
 /// Pure, `Equatable` touch-first iOS todo row that skips SwiftUI re-evaluation during 120Hz scrolling.
 struct IOSTodoRowView: View, Equatable {
+    let language: AppLanguage
     let item: TodoItem
     let group: TodoGroup?
     let visualState: ReminderVisualState
@@ -37,7 +38,8 @@ struct IOSTodoRowView: View, Equatable {
     @State private var checkboxBounce: Bool = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.item == rhs.item
+        lhs.language == rhs.language
+            && lhs.item == rhs.item
             && lhs.group == rhs.group
             && lhs.visualState == rhs.visualState
             && lhs.isHighlighted == rhs.isHighlighted
@@ -71,7 +73,7 @@ struct IOSTodoRowView: View, Equatable {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.isCompleted ? "标记「\(item.title)」为未完成" : "标记「\(item.title)」为已完成")
+            .accessibilityLabel(item.isCompleted ? language.text("标记「%@」为未完成", item.title) : language.text("标记「%@」为已完成", item.title))
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.title)
@@ -90,17 +92,12 @@ struct IOSTodoRowView: View, Equatable {
                         .onTapGesture(perform: onEdit)
                 } else if reminderText != nil || group != nil {
                     HStack(spacing: 6) {
-                        if let reminderText {
-                            Button(action: onPickDate) {
-                                reminderPill(labelText: reminderText)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("修改提醒时间，\(reminderText)")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { activeMetadata }
+                                .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 4) { activeMetadata }
                         }
-
-                        if let group {
-                            TodoGroupBadge(group: group, font: typography.groupBadgeFont)
-                        }
+                        .layoutPriority(1)
 
                         Color.clear
                             .frame(maxWidth: .infinity, minHeight: 22)
@@ -146,7 +143,7 @@ struct IOSTodoRowView: View, Equatable {
             accentColor: accentColor
         )
         .contextMenu {
-            Button(item.isCompleted ? "标记为未完成" : "标记为已完成") {
+            Button(item.isCompleted ? language.text("标记为未完成") : language.text("标记为已完成")) {
                 HapticFeedback.perform(.generic)
                 onToggle()
             }
@@ -191,6 +188,20 @@ struct IOSTodoRowView: View, Equatable {
                 HapticFeedback.perform(.generic)
                 onDelete()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var activeMetadata: some View {
+        if let reminderText {
+            Button(action: onPickDate) {
+                reminderPill(labelText: reminderText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(language.text("修改提醒时间，%@", reminderText))
+        }
+        if let group {
+            TodoGroupBadge(group: group, font: typography.groupBadgeFont)
         }
     }
 
@@ -271,6 +282,7 @@ struct IOSTodoRowView: View, Equatable {
             Text(labelText)
                 .font(typography.pillFont)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .foregroundStyle(foreground)
         .padding(.horizontal, 9)

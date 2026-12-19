@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Native iOS sheet for picking a quick preset or exact calendar date & time reminder.
 struct IOSDatePickerSheet: View {
     let currentDate: Date?
     let settings: AppSettings
@@ -109,6 +108,7 @@ struct IOSDatePickerSheet: View {
                 }
             }
         }
+        .environment(\.locale, settings.language.locale)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .presentationDetents([.large])
@@ -137,7 +137,7 @@ struct IOSDatePickerSheet: View {
                             Image(systemName: "clock")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(settings.accentColor)
-                            Text(preset.label)
+                            Text(LocalizedStringKey(preset.label))
                                 .font(settings.font(size: 14, weight: .medium, minSize: 12.5, maxSize: 17))
                                 .lineLimit(1)
                             Spacer(minLength: 0)

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Native iOS sheet for editing a todo's title, reminder schedule, completion status, or deletion.
 struct IOSTodoEditSheet: View {
     let itemID: UUID
     @Bindable var store: TodoStore
@@ -84,6 +83,7 @@ struct IOSTodoEditSheet: View {
                 IOSGroupManagerSheet(store: store, settings: settings)
             }
         }
+        .environment(\.locale, settings.language.locale)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .presentationDetents([.medium, .large])
@@ -212,7 +212,7 @@ struct IOSTodoEditSheet: View {
                         .foregroundStyle(draftReminderDate == nil ? .secondary : settings.accentColor)
 
                     if let date = draftReminderDate {
-                        Text(TodoSorter.formatReminderDate(date, now: store.now))
+                        Text(TodoSorter.formatReminderDate(date, now: store.now, language: settings.language))
                             .font(settings.font(size: 15, weight: .medium))
                     } else {
                         Text("未设定提醒")
@@ -222,7 +222,7 @@ struct IOSTodoEditSheet: View {
 
                     Spacer()
 
-                    Button(draftReminderDate == nil ? "设定" : "修改") {
+                    Button(draftReminderDate == nil ? settings.language.text("设定") : settings.language.text("修改")) {
                         isShowingDatePicker = true
                     }
                     .buttonStyle(.glass)
@@ -263,7 +263,7 @@ struct IOSTodoEditSheet: View {
                                 Image(systemName: "clock")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(settings.accentColor)
-                                Text(preset.label)
+                                Text(LocalizedStringKey(preset.label))
                                     .font(settings.font(size: 13, weight: .medium, minSize: 12, maxSize: 16))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
@@ -304,7 +304,7 @@ struct IOSTodoEditSheet: View {
                         dismiss()
                     } label: {
                         Label(
-                            isCompleted ? "标记未完成" : "标记已完成",
+                            isCompleted ? settings.language.text("标记未完成") : settings.language.text("标记已完成"),
                             systemImage: isCompleted ? "arrow.uturn.backward.circle" : "checkmark.circle.fill"
                         )
                         .font(settings.font(size: 14, weight: .semibold, minSize: 13, maxSize: 17))

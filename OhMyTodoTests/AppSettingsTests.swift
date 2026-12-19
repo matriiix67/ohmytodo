@@ -32,6 +32,20 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(settings.iCloudSyncEnabled)
     }
 
+    func testLanguageChoiceIsLocalPersistentAndResettable() {
+        let settings = AppSettings(userDefaults: defaults, applySystemAppearance: false)
+        XCTAssertEqual(settings.language, .system)
+        XCTAssertEqual(settings.language.resolved(preferredLanguages: ["fr", "en-GB"]), .english)
+        XCTAssertEqual(settings.language.resolved(preferredLanguages: ["zh-Hans-CN", "en"]), .simplifiedChinese)
+        settings.language = .english
+        let reloaded = AppSettings(userDefaults: defaults, applySystemAppearance: false)
+        XCTAssertEqual(reloaded.language.resolved(preferredLanguages: ["zh"]), .english)
+        XCTAssertEqual(reloaded.language.text("隐私政策"), "Privacy Policy")
+        XCTAssertEqual(AppLanguage.simplifiedChinese.text("隐私政策"), "隐私政策")
+        reloaded.resetToDefaults()
+        XCTAssertEqual(AppLanguage.saved(in: defaults), .system)
+    }
+
     func testPersistenceAcrossReinitialization() {
         let settings = AppSettings(userDefaults: defaults, applySystemAppearance: false)
         settings.appearanceMode = .dark
@@ -93,5 +107,19 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(reloaded.alwaysOnTop)
         XCTAssertTrue(reloaded.showMenuBarIcon)
         XCTAssertFalse(reloaded.iCloudSyncEnabled)
+    }
+
+    func testMacBackdropCacheReusesRenderedBitmapByThemeStyleAndPolarity() {
+        let vividDarkA = MacBackdropCache.image(accentTheme: .blue, style: .vivid, isDark: true)
+        let vividDarkB = MacBackdropCache.image(accentTheme: .blue, style: .vivid, isDark: true)
+        let vividLight = MacBackdropCache.image(accentTheme: .blue, style: .vivid, isDark: false)
+        let frostedDark = MacBackdropCache.image(accentTheme: .indigo, style: .frosted, isDark: true)
+
+        XCTAssertTrue(vividDarkA === vividDarkB)
+        XCTAssertFalse(vividDarkA === vividLight)
+        XCTAssertFalse(vividDarkA === frostedDark)
+        XCTAssertEqual(vividDarkA.size.width, 240)
+        XCTAssertEqual(vividDarkA.size.height, 320)
+        XCTAssertFalse(vividDarkA.representations.isEmpty)
     }
 }

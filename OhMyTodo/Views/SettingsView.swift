@@ -23,15 +23,18 @@ struct SettingsView: View {
     var body: some View {
         ZStack {
             AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
+                .equatable()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    LanguagePicker(settings: settings, store: store)
                     previewSection
                     appearanceSection
                     typographySection
                     behaviorSection
                     iCloudSyncSection
                     notificationsSection
+                    aboutSection
                     footerSection
                 }
                 .padding(20)
@@ -39,6 +42,8 @@ struct SettingsView: View {
             .scrollEdgeEffectStyle(.soft, for: .bottom)
         }
         .frame(width: 460, height: 600)
+        .environment(\.locale, settings.language.locale)
+        .onChange(of: settings.language) { testNotificationFeedback = nil }
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .containerBackground(.ultraThinMaterial, for: .window)
@@ -82,7 +87,7 @@ struct SettingsView: View {
                                     Image(systemName: mode.symbolName)
                                         .font(.system(size: 16, weight: .semibold))
                                         .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-                                    Text(mode.label)
+                                    Text(LocalizedStringKey(mode.label))
                                         .font(.system(size: 12.5, weight: .medium))
                                         .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                 }
@@ -135,7 +140,7 @@ struct SettingsView: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .help(theme.label)
+                            .help(LocalizedStringKey(theme.label))
                         }
                         Spacer()
                     }
@@ -154,7 +159,7 @@ struct SettingsView: View {
                             Button {
                                 settings.glassStyle = style
                             } label: {
-                                Text(style.label)
+                                Text(LocalizedStringKey(style.label))
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -199,7 +204,7 @@ struct SettingsView: View {
                                 settings.customFontFamily = ""
                                 settings.fontStyle = style
                             } label: {
-                                Text(style.label)
+                                Text(LocalizedStringKey(style.label))
                                     .font(.system(size: 13, weight: .medium, design: style.design))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -248,7 +253,7 @@ struct SettingsView: View {
                             Button {
                                 settings.fontSize = preset.size
                             } label: {
-                                Text(preset.label)
+                                Text(LocalizedStringKey(preset.label))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -301,7 +306,7 @@ struct SettingsView: View {
                             Button {
                                 store.badgeMode = mode
                             } label: {
-                                Text(mode.displayLabel)
+                                Text(LocalizedStringKey(mode.displayLabel))
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(isSelected ? settings.accentColor : .primary)
                                     .frame(maxWidth: .infinity)
@@ -315,7 +320,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    Text(store.badgeMode.helpDescription)
+                    Text(LocalizedStringKey(store.badgeMode.helpDescription))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -432,13 +437,13 @@ struct SettingsView: View {
     private var syncStatusDescription: String {
         switch store.syncState {
         case .disabled:
-            return "当前仅保存在本地设备"
+            return settings.language.text("当前仅保存在本地设备")
         case .syncing:
-            return "正在与 iCloud 同步..."
+            return settings.language.text("正在与 iCloud 同步...")
         case .synced(let date):
-            return "已同步（\(TodoSorter.formatSyncTime(date))）"
-        case .unavailable(let reason), .error(let reason):
-            return reason
+            return settings.language.text("已同步（%@）", TodoSorter.formatSyncTime(date))
+        case .unavailable, .error:
+            return store.syncState.failureMessage(in: settings.language)
         }
     }
 
@@ -500,11 +505,11 @@ struct SettingsView: View {
                             let result = await store.sendTestNotification()
                             switch result {
                             case .scheduled:
-                                testNotificationFeedback = "已安排测试通知，3 秒后弹出横幅..."
+                                testNotificationFeedback = settings.language.text("已安排测试通知，3 秒后弹出横幅...")
                             case .permissionDenied:
-                                testNotificationFeedback = "请先前往系统设置开启通知权限"
+                                testNotificationFeedback = settings.language.text("请先前往系统设置开启通知权限")
                             case .failed(let reason):
-                                testNotificationFeedback = "发送失败：\(reason)"
+                                testNotificationFeedback = settings.language.text("发送失败：%@", reason)
                             }
                             isSendingTestNotification = false
                         }
@@ -512,7 +517,7 @@ struct SettingsView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "bell.and.waves.left.and.right.fill")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(isSendingTestNotification ? "发送中..." : "3 秒后发送测试通知")
+                            Text(isSendingTestNotification ? settings.language.text("发送中...") : settings.language.text("3 秒后发送测试通知"))
                                 .font(.system(size: 13, weight: .semibold))
                         }
                     }
@@ -553,9 +558,43 @@ struct SettingsView: View {
 
     private var notificationStatusText: String {
         switch store.notificationAuthStatus {
-        case .authorized: return "系统通知已开启"
-        case .notDetermined: return "尚未授权系统通知"
-        case .denied: return "系统通知权限未开启"
+        case .authorized: return settings.language.text("系统通知已开启")
+        case .notDetermined: return settings.language.text("尚未授权系统通知")
+        case .denied: return settings.language.text("系统通知权限未开启")
+        }
+    }
+
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("关于", symbol: "info.circle.fill")
+            VStack(spacing: 12) {
+                HStack {
+                    Text("OhMyTodo").fontWeight(.semibold)
+                    Spacer()
+                    Text(AppLinks.versionDescription)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Divider()
+                HStack {
+                    Link(destination: AppLinks.privacyPolicy) {
+                        Label("隐私政策", systemImage: "hand.raised")
+                    }
+                    Spacer()
+                    Link(destination: AppLinks.support) {
+                        Label("反馈与支持", systemImage: "bubble.left.and.text.bubble.right")
+                    }
+                }
+                .buttonStyle(.link)
+            }
+            .padding(14)
+            .glassCardSurface(
+                isHovering: false,
+                isSelected: false,
+                isOverdue: false,
+                isCompleted: false,
+                accentColor: settings.accentColor
+            )
         }
     }
 

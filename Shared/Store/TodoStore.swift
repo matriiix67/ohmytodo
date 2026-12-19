@@ -5,7 +5,6 @@ import Foundation
 import Observation
 import os
 
-/// A rendered group section containing active items belonging to a group or ungrouped.
 struct TodoGroupSection: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
@@ -14,14 +13,17 @@ struct TodoGroupSection: Identifiable, Equatable, Sendable {
     let items: [TodoItem]
 }
 
-/// A rendered time-tier section containing active items grouped by urgency relative to `now`.
 struct TodoTimeTierSection: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let items: [TodoItem]
 }
 
-/// Central observable state store coordinating persistence, notifications, iCloud sync, and app icon badge updates.
+struct TodoCompletionBanner: Equatable, Sendable {
+    let title: String
+    let subtitle: String
+}
+
 @MainActor
 @Observable
 final class TodoStore {
@@ -32,19 +34,20 @@ final class TodoStore {
     @ObservationIgnored private var allRecords: [TodoItem] = []
     @ObservationIgnored private var allGroupRecords: [TodoGroup] = []
 
-    // MARK: - Single-Pass Cached Derived State
-
     private(set) var groups: [TodoGroup] = []
     private(set) var groupsByID: [UUID: TodoGroup] = [:]
     private(set) var groupActiveCounts: [UUID: Int] = [:]
     private(set) var ungroupedActiveCount: Int = 0
     private(set) var cachedTodayEnd: Date = TodoSorter.endOfDay(for: Date())
-    private(set) var headerDateText: String = TodoSorter.formatHeaderDate(Date())
+    private(set) var language: AppLanguage
+    private(set) var headerDateText: String = ""
 
     private(set) var displayedActiveItems: [TodoItem] = []
     private(set) var displayedCompletedItems: [TodoItem] = []
     private(set) var displayedTimeTiers: [TodoTimeTierSection] = []
+    private(set) var allActiveTimeTiers: [TodoTimeTierSection] = []
     private(set) var displayedGroupSections: [TodoGroupSection] = []
+    private(set) var completionBanner: TodoCompletionBanner?
 
     private(set) var items: [TodoItem] = []
     private(set) var sortedItems: [TodoItem] = []
@@ -62,8 +65,6 @@ final class TodoStore {
     private(set) var completedCount: Int = 0
     private(set) var completedTodayCount: Int = 0
     private(set) var badgeCount: Int = 0
-
-    // MARK: - UI Navigation & Action State
 
     var badgeMode: BadgeCountMode {
         didSet {
@@ -113,7 +114,27 @@ final class TodoStore {
     var toggleCompletedSectionToken: Int = 0
     private(set) var undoBannerToken: Int = 0
 
-    private(set) var undoBannerMessage: String?
+    private enum UndoableAction {
+        case deletedSingle(id: UUID, title: String)
+        case clearedCompleted(ids: [UUID])
+        case completedSingle(id: UUID, title: String, previousCompletedAt: Date?)
+        case deletedGroup(groupID: UUID, groupName: String, affectedTodoIDs: [UUID])
+    }
+
+    private var pendingUndoAction: UndoableAction?
+    var undoBannerMessage: String? {
+        guard let pendingUndoAction else { return nil }
+        switch pendingUndoAction {
+        case .deletedSingle(_, let title):
+            return language.text("已删除「%@」", title)
+        case .clearedCompleted(let ids):
+            return language.text("已清理 %lld 项已完成待办", ids.count)
+        case .completedSingle(_, let title, _):
+            return language.text("已完成「%@」", title)
+        case .deletedGroup(_, let groupName, _):
+            return language.text("已删除分组「%@」", groupName)
+        }
+    }
     private(set) var syncState: ICloudSyncState = .disabled
     private(set) var isICloudSyncEnabled: Bool = false
 
@@ -131,7 +152,8 @@ final class TodoStore {
     @ObservationIgnored private var activeTask: Task<Void, Never>?
     @ObservationIgnored private var undoDismissTask: Task<Void, Never>?
     @ObservationIgnored private var cloudPushTask: Task<Void, Never>?
-    @ObservationIgnored private var recentlyDeletedIDs: [UUID] = []
+    @ObservationIgnored private var placeholderTimeoutTask: Task<Void, Never>?
+    @ObservationIgnored private let placeholderTimeoutSeconds: TimeInterval
     @ObservationIgnored private var isSyncInProgress: Bool = false
     @ObservationIgnored private var pendingResyncRequested: Bool = false
     @ObservationIgnored private var desiredICloudSyncEnabled: Bool = false
@@ -146,14 +168,17 @@ final class TodoStore {
         cloudSyncService: CloudSyncServiceProtocol = ICloudDriveSyncService(),
         userDefaults: UserDefaults = .standard,
         autoStart: Bool = !RuntimeEnvironment.isRunningTests,
-        persistAsync: Bool = !RuntimeEnvironment.isRunningTests
+        persistAsync: Bool = !RuntimeEnvironment.isRunningTests,
+        placeholderTimeoutSeconds: TimeInterval = 12.0
     ) {
         self.persistence = persistence
         self.notificationService = notificationService
         self.dockBadgeService = dockBadgeService
         self.cloudSyncService = cloudSyncService
         self.userDefaults = userDefaults
+        self.language = AppLanguage.saved(in: userDefaults).resolved()
         self.persistAsync = persistAsync
+        self.placeholderTimeoutSeconds = placeholderTimeoutSeconds
 
         if let raw = userDefaults.string(forKey: Self.badgeModeDefaultsKey),
            let savedMode = BadgeCountMode(rawValue: raw) {
@@ -169,10 +194,13 @@ final class TodoStore {
             self.groupingMode = .byTime
         }
 
+        var shouldPersistPrunedSnapshot = false
         do {
-            let snapshot = try persistence.loadSnapshot()
-            self.allRecords = snapshot.items
-            self.allGroupRecords = snapshot.groups
+            let loaded = try persistence.loadSnapshot()
+            let prunedResult = TodoSyncMerger.pruneExpiredTombstones(loaded)
+            self.allRecords = prunedResult.snapshot.items
+            self.allGroupRecords = prunedResult.snapshot.groups
+            shouldPersistPrunedSnapshot = prunedResult.didPrune
         } catch {
             Self.logger.error("Failed loading local todos: \(error.localizedDescription, privacy: .public)")
             self.allRecords = []
@@ -180,6 +208,9 @@ final class TodoStore {
         }
 
         recomputeDerivedState()
+        if shouldPersistPrunedSnapshot {
+            saveLocalRecords()
+        }
         self.dockBadgeService.updateBadge(count: badgeCount)
 
         if autoStart {
@@ -207,14 +238,13 @@ final class TodoStore {
         activeTask?.cancel()
         undoDismissTask?.cancel()
         cloudPushTask?.cancel()
+        placeholderTimeoutTask?.cancel()
         enableICloudTask?.cancel()
     }
 
     var iCloudSyncDirectoryURL: URL? {
         cloudSyncService.syncDirectoryURL
     }
-
-    // MARK: - Group Helpers & Filtered Views
 
     func group(for id: UUID?) -> TodoGroup? {
         guard let id else { return nil }
@@ -270,7 +300,7 @@ final class TodoStore {
             sections.append(
                 TodoGroupSection(
                     id: "group-ungrouped",
-                    title: "未分组",
+                    title: language.text("未分组"),
                     color: nil,
                     groupID: nil,
                     items: ungrouped
@@ -306,16 +336,16 @@ final class TodoStore {
 
         var sections: [TodoTimeTierSection] = []
         if !overdue.isEmpty {
-            sections.append(TodoTimeTierSection(id: "overdue", title: "已逾期", items: overdue))
+            sections.append(TodoTimeTierSection(id: "overdue", title: language.text("已逾期"), items: overdue))
         }
         if !today.isEmpty {
-            sections.append(TodoTimeTierSection(id: "today", title: "今天", items: today))
+            sections.append(TodoTimeTierSection(id: "today", title: language.text("今天"), items: today))
         }
         if !upcoming.isEmpty {
-            sections.append(TodoTimeTierSection(id: "upcoming", title: "即将到来", items: upcoming))
+            sections.append(TodoTimeTierSection(id: "upcoming", title: language.text("即将到来"), items: upcoming))
         }
         if !undated.isEmpty {
-            sections.append(TodoTimeTierSection(id: "undated", title: "待安排", items: undated))
+            sections.append(TodoTimeTierSection(id: "undated", title: language.text("待安排"), items: undated))
         }
         return sections
     }
@@ -339,10 +369,19 @@ final class TodoStore {
         displayedCompletedItems
     }
 
-    func selectAdjacentTodo(delta: Int, includeCompleted: Bool) {
-        var visible = filteredActiveItems()
+    func selectAdjacentTodo(delta: Int, includeCompleted: Bool, excludingIDs: Set<UUID> = []) {
+        let orderedActive: [TodoItem]
+        if groupingMode == .byGroup && activeGroupFilter == .all && !displayedGroupSections.isEmpty {
+            orderedActive = displayedGroupSections.flatMap(\.items)
+        } else {
+            orderedActive = displayedActiveItems
+        }
+        var visible = excludingIDs.isEmpty ? orderedActive : orderedActive.filter { !excludingIDs.contains($0.id) }
         if includeCompleted {
-            visible.append(contentsOf: filteredCompletedItems())
+            let completed = excludingIDs.isEmpty
+                ? displayedCompletedItems
+                : displayedCompletedItems.filter { !excludingIDs.contains($0.id) }
+            visible.append(contentsOf: completed)
         }
         guard !visible.isEmpty else { return }
 
@@ -355,14 +394,11 @@ final class TodoStore {
         }
     }
 
-    // MARK: - Mutations
-
-    /// Returns a strictly monotonic millisecond-quantized timestamp matching JSON ISO-8601 persistence precision.
     private func nextSyncTimestamp() -> Date {
-        let nowMs = Int64(floor(Date().timeIntervalSince1970 * 1000.0))
+        let nowMs = TodoSyncMerger.milliseconds(Date())
         let nextMs = max(nowMs, lastTimestampMs + 1)
         lastTimestampMs = nextMs
-        return Date(timeIntervalSince1970: Double(nextMs) / 1000.0)
+        return TodoSyncMerger.date(fromMilliseconds: nextMs)
     }
 
     @discardableResult
@@ -522,19 +558,23 @@ final class TodoStore {
     func deleteGroup(id: UUID) {
         guard let index = allGroupRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
         let current = nextSyncTimestamp()
+        let groupName = allGroupRecords[index].name
 
         allGroupRecords[index].deletedAt = current
         allGroupRecords[index].updatedAt = current
 
+        var affectedTodoIDs: [UUID] = []
         for recordIndex in allRecords.indices where !allRecords[recordIndex].isDeleted && allRecords[recordIndex].groupID == id {
             allRecords[recordIndex].groupID = nil
             allRecords[recordIndex].updatedAt = current
+            affectedTodoIDs.append(allRecords[recordIndex].id)
         }
 
         if activeGroupFilter == .group(id) {
             activeGroupFilter = .all
         }
 
+        recordUndoAction(.deletedGroup(groupID: id, groupName: groupName, affectedTodoIDs: affectedTodoIDs))
         persistAndUpdateBadge()
     }
 
@@ -552,15 +592,21 @@ final class TodoStore {
         guard let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }) else { return }
         let current = nextSyncTimestamp()
         now = current
+        let title = allRecords[index].title
+        let previousCompletedAt = allRecords[index].completedAt
 
         allRecords[index].isCompleted.toggle()
         allRecords[index].updatedAt = current
         if allRecords[index].isCompleted {
             allRecords[index].completedAt = current
             notificationService.cancel(for: id)
+            recordUndoAction(.completedSingle(id: id, title: title, previousCompletedAt: previousCompletedAt))
         } else {
             allRecords[index].completedAt = nil
             notificationService.schedule(for: allRecords[index])
+            if case .completedSingle(let pendingID, _, _) = pendingUndoAction, pendingID == id {
+                dismissUndoBanner()
+            }
         }
 
         persistAndUpdateBadge()
@@ -571,11 +617,14 @@ final class TodoStore {
         guard !allRecords[index].isCompleted else { return }
         let current = nextSyncTimestamp()
         now = current
+        let title = allRecords[index].title
+        let previousCompletedAt = allRecords[index].completedAt
 
         allRecords[index].isCompleted = true
         allRecords[index].completedAt = current
         allRecords[index].updatedAt = current
         notificationService.cancel(for: id)
+        recordUndoAction(.completedSingle(id: id, title: title, previousCompletedAt: previousCompletedAt))
 
         persistAndUpdateBadge()
     }
@@ -682,7 +731,7 @@ final class TodoStore {
             selectedTodoID = nil
         }
         notificationService.cancel(for: id)
-        recordDeletedIDs([id], message: "已删除「\(title)」")
+        recordUndoAction(.deletedSingle(id: id, title: title))
         persistAndUpdateBadge()
     }
 
@@ -705,20 +754,41 @@ final class TodoStore {
         if let selectedTodoID, deletedIDs.contains(selectedTodoID) {
             self.selectedTodoID = nil
         }
-        recordDeletedIDs(deletedIDs, message: "已清理 \(deletedIDs.count) 项已完成待办")
+        recordUndoAction(.clearedCompleted(ids: deletedIDs))
         persistAndUpdateBadge()
     }
 
-    func undoLastDeletion() {
-        guard !recentlyDeletedIDs.isEmpty else { return }
-        let restoreIDs = Set(recentlyDeletedIDs)
+    func undoLastAction() {
+        guard let action = pendingUndoAction else { return }
         let current = nextSyncTimestamp()
+        now = current
 
-        for index in allRecords.indices where restoreIDs.contains(allRecords[index].id) {
-            allRecords[index].deletedAt = nil
-            allRecords[index].updatedAt = current
-            if !allRecords[index].isCompleted && allRecords[index].reminderDate != nil {
-                notificationService.schedule(for: allRecords[index])
+        switch action {
+        case .deletedSingle(let id, _):
+            restoreDeletedTodos(ids: [id], at: current)
+        case .clearedCompleted(let ids):
+            restoreDeletedTodos(ids: Set(ids), at: current)
+        case .completedSingle(let id, _, let previousCompletedAt):
+            if let index = allRecords.firstIndex(where: { $0.id == id && !$0.isDeleted }),
+               allRecords[index].isCompleted {
+                allRecords[index].isCompleted = false
+                allRecords[index].completedAt = previousCompletedAt
+                allRecords[index].updatedAt = current
+                if allRecords[index].reminderDate != nil {
+                    notificationService.schedule(for: allRecords[index])
+                }
+            }
+        case .deletedGroup(let groupID, _, let affectedTodoIDs):
+            if let groupIndex = allGroupRecords.firstIndex(where: { $0.id == groupID }) {
+                allGroupRecords[groupIndex].deletedAt = nil
+                allGroupRecords[groupIndex].updatedAt = current
+                let affectedSet = Set(affectedTodoIDs)
+                for index in allRecords.indices where affectedSet.contains(allRecords[index].id) && !allRecords[index].isDeleted {
+                    if allRecords[index].groupID == nil {
+                        allRecords[index].groupID = groupID
+                        allRecords[index].updatedAt = current
+                    }
+                }
             }
         }
 
@@ -726,11 +796,35 @@ final class TodoStore {
         persistAndUpdateBadge()
     }
 
+    func undoLastDeletion() {
+        undoLastAction()
+    }
+
+    private func restoreDeletedTodos(ids: Set<UUID>, at current: Date) {
+        for index in allRecords.indices where ids.contains(allRecords[index].id) {
+            allRecords[index].deletedAt = nil
+            allRecords[index].updatedAt = current
+            if !allRecords[index].isCompleted && allRecords[index].reminderDate != nil {
+                notificationService.schedule(for: allRecords[index])
+            }
+        }
+    }
+
     func dismissUndoBanner() {
         undoDismissTask?.cancel()
         undoDismissTask = nil
-        recentlyDeletedIDs = []
-        undoBannerMessage = nil
+        pendingUndoAction = nil
+    }
+
+    func updateLanguage(_ preference: AppLanguage) {
+        let resolved = preference.resolved()
+        guard language != resolved else { return }
+        language = resolved
+        recomputeDerivedState()
+        notificationService.configureCategories()
+        if notificationAuthStatus == .authorized {
+            notificationService.syncAll(items: sortedItems)
+        }
     }
 
     func toggleBadgeMode() {
@@ -797,8 +891,6 @@ final class TodoStore {
         await refreshNotificationAuthStatus()
         return result
     }
-
-    // MARK: - iCloud Sync
 
     @discardableResult
     func syncOrReconnectICloud() async -> Bool {
@@ -874,6 +966,8 @@ final class TodoStore {
             enableICloudTask = nil
             cloudPushTask?.cancel()
             cloudPushTask = nil
+            placeholderTimeoutTask?.cancel()
+            placeholderTimeoutTask = nil
             pendingResyncRequested = false
             cloudSyncService.stopMonitoring()
             isICloudSyncEnabled = false
@@ -903,8 +997,26 @@ final class TodoStore {
             syncState = .syncing
 
             do {
-                let remoteSnapshot = try await cloudSyncService.readRemoteSnapshot()
+                let remoteOutcome = try await cloudSyncService.readRemoteSnapshotOutcome()
                 guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
+
+                let remoteSnapshot: TodoDataSnapshot?
+                switch remoteOutcome {
+                case .downloadingPlaceholder:
+                    if pendingResyncRequested {
+                        continue
+                    }
+                    schedulePlaceholderDownloadTimeout(generation: generation)
+                    return
+                case .missing:
+                    placeholderTimeoutTask?.cancel()
+                    placeholderTimeoutTask = nil
+                    remoteSnapshot = nil
+                case .available(let loaded):
+                    placeholderTimeoutTask?.cancel()
+                    placeholderTimeoutTask = nil
+                    remoteSnapshot = loaded
+                }
 
                 let current = Date()
                 let localSnapshot = TodoDataSnapshot(version: 2, items: allRecords, groups: allGroupRecords)
@@ -945,17 +1057,17 @@ final class TodoStore {
                 syncState = .synced(Date())
             } catch {
                 guard isICloudSyncEnabled, iCloudEnableGeneration == generation else { return }
+                placeholderTimeoutTask?.cancel()
+                placeholderTimeoutTask = nil
                 if Self.isPermissionError(error) {
                     syncState = .error("无权访问 iCloud 容器，请在系统设置中确认已允许 OhMyTodo 使用 iCloud 云盘")
                 } else {
-                    syncState = .error("同步失败：\(error.localizedDescription)")
+                    syncState = .error(error.localizedDescription)
                 }
                 pendingResyncRequested = false
             }
         } while pendingResyncRequested && isICloudSyncEnabled && iCloudEnableGeneration == generation
     }
-
-    // MARK: - Clock & Lifecycle
 
     func startClockObservers() {
         guard clockTask == nil else { return }
@@ -1000,8 +1112,6 @@ final class TodoStore {
         }
         #endif
     }
-
-    // MARK: - Private Helpers
 
     private func recomputeDerivedState() {
         let currentNow = now
@@ -1076,13 +1186,26 @@ final class TodoStore {
         }
 
         let nextTodayCount = nextOverdue.count + nextToday.count
+        var nextAllActiveTimeTiers: [TodoTimeTierSection] = []
+        if !nextOverdue.isEmpty {
+            nextAllActiveTimeTiers.append(TodoTimeTierSection(id: "overdue", title: language.text("已逾期"), items: nextOverdue))
+        }
+        if !nextToday.isEmpty {
+            nextAllActiveTimeTiers.append(TodoTimeTierSection(id: "today", title: language.text("今天"), items: nextToday))
+        }
+        if !nextUpcoming.isEmpty {
+            nextAllActiveTimeTiers.append(TodoTimeTierSection(id: "upcoming", title: language.text("即将到来"), items: nextUpcoming))
+        }
+        if !nextUndated.isEmpty {
+            nextAllActiveTimeTiers.append(TodoTimeTierSection(id: "undated", title: language.text("待安排"), items: nextUndated))
+        }
         let nextBadgeCount: Int = switch badgeMode {
         case .todayAndOverdue:
             nextTodayCount
         case .allDated:
             nextDatedActive
         }
-        let nextHeaderDateText = TodoSorter.formatHeaderDate(currentNow, calendar: calendar)
+        let nextHeaderDateText = TodoSorter.formatHeaderDate(currentNow, calendar: calendar, language: language)
 
         if cachedTodayEnd != todayEnd { cachedTodayEnd = todayEnd }
         if headerDateText != nextHeaderDateText { headerDateText = nextHeaderDateText }
@@ -1094,6 +1217,7 @@ final class TodoStore {
         if todayItems != nextToday { todayItems = nextToday }
         if upcomingItems != nextUpcoming { upcomingItems = nextUpcoming }
         if undatedItems != nextUndated { undatedItems = nextUndated }
+        if allActiveTimeTiers != nextAllActiveTimeTiers { allActiveTimeTiers = nextAllActiveTimeTiers }
         if groupActiveCounts != nextGroupCounts { groupActiveCounts = nextGroupCounts }
         if ungroupedActiveCount != nextUngroupedCount { ungroupedActiveCount = nextUngroupedCount }
 
@@ -1161,17 +1285,110 @@ final class TodoStore {
         let nextGroupSections = (groupingMode == .byGroup && activeGroupFilter == .all && !nextActive.isEmpty)
             ? groupedActiveSections(from: nextActive)
             : []
+        let nextCompletionBanner = computeCompletionBanner(
+            trimmedSearch: trimmed,
+            filteredActive: nextActive,
+            filteredCompleted: nextCompleted
+        )
 
         if displayedActiveItems != nextActive { displayedActiveItems = nextActive }
         if displayedCompletedItems != nextCompleted { displayedCompletedItems = nextCompleted }
         if displayedTimeTiers != nextTimeTiers { displayedTimeTiers = nextTimeTiers }
         if displayedGroupSections != nextGroupSections { displayedGroupSections = nextGroupSections }
+        if completionBanner != nextCompletionBanner { completionBanner = nextCompletionBanner }
     }
 
-    private func recordDeletedIDs(_ ids: [UUID], message: String) {
+    private func schedulePlaceholderDownloadTimeout(generation: UInt64) {
+        placeholderTimeoutTask?.cancel()
+        let timeout = placeholderTimeoutSeconds
+        placeholderTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(timeout))
+            guard !Task.isCancelled,
+                  let self,
+                  self.isICloudSyncEnabled,
+                  self.iCloudEnableGeneration == generation,
+                  !self.isSyncInProgress,
+                  self.syncState == .syncing
+            else {
+                return
+            }
+            if let outcome = try? await self.cloudSyncService.readRemoteSnapshotOutcome() {
+                guard !Task.isCancelled,
+                      self.isICloudSyncEnabled,
+                      self.iCloudEnableGeneration == generation
+                else {
+                    return
+                }
+                switch outcome {
+                case .downloadingPlaceholder:
+                    self.syncState = .unavailable("正在等待 iCloud 下载云端数据，请检查网络连接")
+                case .missing, .available:
+                    await self.syncWithCloudNow()
+                }
+            }
+        }
+    }
+
+    private func computeCompletionBanner(
+        trimmedSearch: String,
+        filteredActive: [TodoItem],
+        filteredCompleted: [TodoItem]
+    ) -> TodoCompletionBanner? {
+        guard trimmedSearch.isEmpty, filteredActive.isEmpty, !filteredCompleted.isEmpty else {
+            return nil
+        }
+
+        let scopedGroupName: String? = switch activeGroupFilter {
+        case .all:
+            nil
+        case .group(let groupID):
+            group(for: groupID)?.name ?? language.text("未分组")
+        case .ungrouped:
+            language.text("未分组")
+        }
+
+        if let scopedGroupName {
+            switch activeFilter {
+            case .all:
+                return TodoCompletionBanner(
+                    title: language.text("「%@」已全部完成", scopedGroupName),
+                    subtitle: language.text("该分组已完成 %lld 项待办", filteredCompleted.count)
+                )
+            case .today:
+                return TodoCompletionBanner(
+                    title: language.text("「%@」今日已全部完成", scopedGroupName),
+                    subtitle: language.text("该分组今日已完成 %lld 项待办", filteredCompleted.count)
+                )
+            case .scheduled:
+                return TodoCompletionBanner(
+                    title: language.text("「%@」日程已全部完成", scopedGroupName),
+                    subtitle: language.text("该分组已完成 %lld 项日程待办", filteredCompleted.count)
+                )
+            }
+        }
+
+        switch activeFilter {
+        case .all:
+            return TodoCompletionBanner(
+                title: language.text("全部搞定"),
+                subtitle: language.text("已完成 %lld 项待办，享受片刻轻松", completedCount)
+            )
+        case .today:
+            return TodoCompletionBanner(
+                title: language.text("今日待办已全部完成"),
+                subtitle: language.text("今日已完成 %lld 项待办", filteredCompleted.count)
+            )
+        case .scheduled:
+            return TodoCompletionBanner(
+                title: language.text("日程待办已全部完成"),
+                subtitle: language.text("已完成 %lld 项日程待办", filteredCompleted.count)
+            )
+        }
+    }
+
+    private func recordUndoAction(_ action: UndoableAction) {
         undoDismissTask?.cancel()
-        recentlyDeletedIDs = ids
-        undoBannerMessage = message
+        pendingUndoAction = action
         undoBannerToken += 1
         undoDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(4))

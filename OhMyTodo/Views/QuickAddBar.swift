@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// Floating macOS 26 Liquid Glass quick-add bar with natural-language time detection and one-tap presets.
 struct QuickAddBar: View {
     @Bindable var store: TodoStore
     let settings: AppSettings
     var onManageGroups: (() -> Void)? = nil
+    var onMoveFocusToList: ((Int) -> Void)? = nil
 
     @State private var draftTitle: String = ""
     @State private var draftReminderDate: Date?
     @State private var draftGroupID: UUID?
     @State private var selectedPresetID: String?
+    @State private var cachedSmartResult: SmartDateParseResult?
     @State private var dismissedSmartPhrase: String?
     @State private var isShowingDatePicker: Bool = false
     @State private var isShowingGroupPicker: Bool = false
@@ -28,12 +29,11 @@ struct QuickAddBar: View {
     }
 
     private var smartParseResult: SmartDateParseResult? {
-        guard draftReminderDate == nil else { return nil }
-        guard let result = SmartDateParser.parse(draftTitle, now: store.now) else { return nil }
-        if result.matchedPhrase == dismissedSmartPhrase {
+        guard draftReminderDate == nil, let cachedSmartResult else { return nil }
+        if cachedSmartResult.matchedPhrase == dismissedSmartPhrase {
             return nil
         }
-        return result
+        return cachedSmartResult
     }
 
     var body: some View {
@@ -53,12 +53,45 @@ struct QuickAddBar: View {
                             submit()
                         }
                         .onKeyPress(.escape) {
+                            let hasDraftState = canSubmit
+                                || draftReminderDate != nil
+                                || isShowingDatePicker
+                                || isShowingGroupPicker
                             draftTitle = ""
                             draftReminderDate = nil
                             selectedPresetID = nil
+                            cachedSmartResult = nil
                             dismissedSmartPhrase = nil
                             isShowingDatePicker = false
                             isShowingGroupPicker = false
+                            if !hasDraftState {
+                                isTitleFocused = false
+                                onMoveFocusToList?(1)
+                            }
+                            return .handled
+                        }
+                        .onKeyPress(.downArrow) {
+                            guard draftTitle.isEmpty,
+                                  !isShowingDatePicker,
+                                  !isShowingGroupPicker,
+                                  let onMoveFocusToList
+                            else {
+                                return .ignored
+                            }
+                            isTitleFocused = false
+                            onMoveFocusToList(1)
+                            return .handled
+                        }
+                        .onKeyPress(.upArrow) {
+                            guard draftTitle.isEmpty,
+                                  !isShowingDatePicker,
+                                  !isShowingGroupPicker,
+                                  let onMoveFocusToList
+                            else {
+                                return .ignored
+                            }
+                            isTitleFocused = false
+                            onMoveFocusToList(-1)
                             return .handled
                         }
 
@@ -71,7 +104,7 @@ struct QuickAddBar: View {
                                     HStack(spacing: 4) {
                                         Image(systemName: "bell.fill")
                                             .font(.system(size: 11, weight: .semibold))
-                                        Text(TodoSorter.formatReminderDate(draftReminderDate, now: store.now))
+                                        Text(TodoSorter.formatReminderDate(draftReminderDate, now: store.now, language: settings.language))
                                             .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 14.5))
                                             .lineLimit(1)
                                     }
@@ -101,7 +134,7 @@ struct QuickAddBar: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "sparkles")
                                         .font(.system(size: 11, weight: .semibold))
-                                    Text(TodoSorter.formatReminderDate(smart.reminderDate, now: store.now))
+                                    Text(TodoSorter.formatReminderDate(smart.reminderDate, now: store.now, language: settings.language))
                                         .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 14.5))
                                         .lineLimit(1)
                                 }
@@ -154,6 +187,7 @@ struct QuickAddBar: View {
                             .transition(.scale(scale: 0.9).combined(with: .opacity))
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .popover(isPresented: $isShowingDatePicker, arrowEdge: .bottom) {
                         DatePickerPopover(
                             currentDate: draftReminderDate,
@@ -186,7 +220,6 @@ struct QuickAddBar: View {
             }
 
             if shouldShowQuickOptions {
-                // One-click quick-time preset pills + custom picker + group picker
                 GlassEffectContainer(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -211,7 +244,7 @@ struct QuickAddBar: View {
                                         Image(systemName: isSelected ? "bell.fill" : "clock")
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(isSelected ? settings.accentColor : Color.secondary)
-                                        Text(preset.label)
+                                        Text(LocalizedStringKey(preset.label))
                                             .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
                                             .foregroundStyle(isSelected ? settings.accentColor : Color.primary)
                                             .lineLimit(1)
@@ -261,7 +294,7 @@ struct QuickAddBar: View {
                                         Circle()
                                             .fill(selectedGroup?.color.color ?? .secondary.opacity(0.6))
                                             .frame(width: 7, height: 7)
-                                        Text(selectedGroup?.name ?? "未分组")
+                                        Text(selectedGroup?.name ?? settings.language.text("未分组"))
                                             .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
                                             .foregroundStyle(selectedGroup?.color.color ?? .secondary)
                                             .lineLimit(1)
@@ -280,7 +313,7 @@ struct QuickAddBar: View {
                                     in: .capsule
                                 )
                                 .popover(isPresented: $isShowingGroupPicker, arrowEdge: .bottom) {
-                                    QuickAddGroupPopover(
+                                    TodoGroupPickerPopover(
                                         groups: store.groups,
                                         selectedGroupID: draftGroupID,
                                         settings: settings,
@@ -325,11 +358,20 @@ struct QuickAddBar: View {
         .onChange(of: draftTitle) { _, newValue in
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                cachedSmartResult = nil
                 dismissedSmartPhrase = nil
-            } else if let dismissedSmartPhrase,
-                      SmartDateParser.parse(newValue, now: store.now)?.matchedPhrase != dismissedSmartPhrase {
-                self.dismissedSmartPhrase = nil
+            } else {
+                let parsed = SmartDateParser.parse(newValue, now: store.now)
+                cachedSmartResult = parsed
+                if let dismissedSmartPhrase, parsed?.matchedPhrase != dismissedSmartPhrase {
+                    self.dismissedSmartPhrase = nil
+                }
             }
+        }
+        .onChange(of: store.now) { _, newNow in
+            let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            cachedSmartResult = SmartDateParser.parse(draftTitle, now: newNow)
         }
     }
 
@@ -363,6 +405,7 @@ struct QuickAddBar: View {
                 draftReminderDate = nil
                 draftGroupID = store.defaultNewTodoGroupID
                 selectedPresetID = nil
+                cachedSmartResult = nil
                 dismissedSmartPhrase = nil
                 isShowingDatePicker = false
                 isShowingGroupPicker = false
@@ -372,7 +415,7 @@ struct QuickAddBar: View {
     }
 }
 
-private struct QuickAddGroupPopover: View {
+struct TodoGroupPickerPopover: View {
     let groups: [TodoGroup]
     let selectedGroupID: UUID?
     let settings: AppSettings
@@ -382,7 +425,7 @@ private struct QuickAddGroupPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             groupOptionButton(
-                title: "未分组",
+                title: settings.language.text("未分组"),
                 color: nil,
                 isSelected: selectedGroupID == nil
             ) {
@@ -427,6 +470,7 @@ private struct QuickAddGroupPopover: View {
         }
         .padding(10)
         .frame(minWidth: 170)
+        .environment(\.locale, settings.language.locale)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
     }

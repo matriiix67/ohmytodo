@@ -7,7 +7,7 @@ struct SmartDateParseResult: Equatable, Sendable {
     let matchedPhrase: String
 }
 
-/// Deterministic Chinese & 24h natural-language time parser for task capture.
+/// Parse reminders independently of the UI language so bilingual input works in either mode.
 enum SmartDateParser {
     private enum MatchPosition {
         case prefix
@@ -22,7 +22,8 @@ enum SmartDateParser {
 
     private static let relativeCorePattern = #"(?:(\d+)\s*(?:分钟|分|min|m)后|(半|半个)\s*(?:小时|钟头)后|(\d+(?:\.5)?|一|两|二|三)\s*(?:小时|个小时|h)后)"#
     private static let dayCorePattern = #"(今天晚上|今天|今日|今晚|明天早上|明天晚上|明早|明晚|明天|明日|大后天|后天|(?:下周|下星期)[一二三四五六日天]|(?:本周)?(?:周|星期)[一二三四五六日天])"#
-    private static let clockCorePattern = #"(?:(上午|早上|中午|下午|晚上|傍晚)\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,2})点半|(\d{1,2})点(\d{1,2})分?|(\d{1,2})点)"#
+    // After a space, only consume minutes with a 分 unit. Keep titles like “2 号会议室” intact.
+    private static let clockCorePattern = #"(?:(上午|早上|中午|下午|晚上|傍晚)\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,2})\s*点半|(\d{1,2})\s*点(?:\s+(?=\d{1,2}\s*分))?(\d{1,2})(?:\s*分)?|(\d{1,2})\s*点)"#
 
     private static let relativePrefixRegex = try! NSRegularExpression(
         pattern: "^\(relativeCorePattern)(?=$|\\s|[\\p{Han}，,、\\-])",
@@ -49,6 +50,23 @@ enum SmartDateParser {
         options: []
     )
 
+    private static let englishWeekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+    private static let englishPattern: String = {
+        let days = englishWeekdays.joined(separator: "|")
+        let duration = #"in\s+(?<amount>\d+|an?|one)\s*(?<unit>minutes?|mins?|hours?|hrs?|h|m)"#
+        let day = #"(?<day>today|tomorrow|tonight|(?:(?:on|next)\s+)?(?:\#(days)))"#
+        // Require either a colon or AM/PM. A trailing number can be part of the task itself.
+        let clock = #"(?:at\s+)?(?=\d{1,2}(?::\d\d|\s*[ap]m))(?<hour>\d{1,2})(?::(?<minute>\d\d))?(?:\s*(?<period>[ap]m))?"#
+        let dayOnly = #"(?<dayOnly>tomorrow|tonight)(?!\s+(?:at\b|\d{1,2}:))"#
+        return #"(?<when>\#(duration)|(?:\#(day)\s+)?\#(clock)|\#(dayOnly))"#
+    }()
+    private static let englishPrefix = try! NSRegularExpression(
+        pattern: #"^\#(englishPattern)(?=$|[\s,，])"#, options: .caseInsensitive
+    )
+    private static let englishSuffix = try! NSRegularExpression(
+        pattern: #"(?:^|[\s,，])\#(englishPattern)$"#, options: .caseInsensitive
+    )
+
     static func parse(
         _ input: String,
         now: Date = Date(),
@@ -58,6 +76,11 @@ enum SmartDateParser {
         guard !trimmed.isEmpty else { return nil }
 
         let normalized = normalizeWidth(trimmed)
+
+        if normalized.utf8.contains(where: { (65...90).contains($0) || (97...122).contains($0) }),
+           let result = matchEnglish(trimmed: trimmed, normalized: normalized, now: now, calendar: calendar) {
+            return result
+        }
 
         for position in [MatchPosition.prefix, MatchPosition.suffix] {
             if let result = matchRelative(trimmed: trimmed, normalized: normalized, position: position, now: now, calendar: calendar) {
@@ -75,6 +98,52 @@ enum SmartDateParser {
     }
 
     // MARK: - Matchers
+
+    private static func matchEnglish(
+        trimmed: String, normalized: String, now: Date, calendar: Calendar
+    ) -> SmartDateParseResult? {
+        guard let match = firstMatch(englishPrefix, in: normalized)
+                ?? firstMatch(englishSuffix, in: normalized) else { return nil }
+        func capture(_ name: String) -> String? {
+            substring(in: normalized, range: match.range(withName: name))?.lowercased()
+        }
+        let range = match.range(withName: "when")
+        let date: Date
+        if let amount = capture("amount"), let unit = capture("unit") {
+            guard let count = ["a", "an", "one"].contains(amount) ? 1 : Int(amount),
+                  count > 0, count <= (unit.hasPrefix("h") ? 72 : 1440) else { return nil }
+            date = now.addingTimeInterval(Double(count * (unit.hasPrefix("h") ? 3600 : 60)))
+        } else {
+            let day = capture("day") ?? capture("dayOnly")
+            let period = capture("period")
+            // A bare 24-hour clock may belong to a longer Chinese date expression.
+            if day == nil && period == nil && capture("when")?.hasPrefix("at ") != true { return nil }
+            let minute = Int(capture("minute") ?? "0") ?? 0
+            var hour = Int(capture("hour") ?? "") ?? (day == "tonight" ? 21 : 9)
+            guard hour < 24, minute < 60 else { return nil }
+            if let period {
+                guard (1...12).contains(hour) else { return nil }
+                hour = hour % 12 + (period == "pm" ? 12 : 0)
+            }
+            var offset = day == "tomorrow" ? 1 : 0
+            let today = TodoSorter.applyingTime(hour: hour, minute: minute, to: now, calendar: calendar)
+            if let day, let name = day.split(separator: " ").last,
+               let index = englishWeekdays.firstIndex(of: String(name)) {
+                let weekday = calendar.component(.weekday, from: now) - 1
+                if day.hasPrefix("next ") {
+                    offset = 7 - (weekday + 6) % 7 + (index + 6) % 7
+                } else {
+                    offset = (index - weekday + 7) % 7
+                    if offset == 0 && today <= now { offset = 7 }
+                }
+            } else if day == nil && today <= now {
+                offset = 1
+            }
+            guard let target = calendar.date(byAdding: .day, value: offset, to: now) else { return nil }
+            date = TodoSorter.applyingTime(hour: hour, minute: minute, to: target, calendar: calendar)
+        }
+        return buildResult(trimmed: trimmed, nsRange: range, date: date, calendar: calendar)
+    }
 
     private static func matchRelative(
         trimmed: String,

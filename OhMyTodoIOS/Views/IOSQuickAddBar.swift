@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Thumb-friendly iOS 26 Liquid Glass quick-add bar with natural-language time detection and one-tap presets.
 struct IOSQuickAddBar: View {
     @Bindable var store: TodoStore
     let settings: AppSettings
@@ -28,7 +27,7 @@ struct IOSQuickAddBar: View {
     }
 
     private var shouldShowPresetStrip: Bool {
-        isTitleFocused || canSubmit || draftReminderDate != nil
+        isTitleFocused || canSubmit || draftReminderDate != nil || activeSmartResult != nil
     }
 
     var body: some View {
@@ -52,40 +51,7 @@ struct IOSQuickAddBar: View {
                             .onSubmit {
                                 submit()
                             }
-
-                        if let draftReminderDate {
-                            reminderChip(
-                                symbol: "bell.fill",
-                                text: TodoSorter.formatReminderDate(draftReminderDate, now: store.now),
-                                clearAccessibilityLabel: "清除提醒时间",
-                                onTap: { isShowingDatePicker = true },
-                                onClear: {
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                                        self.draftReminderDate = nil
-                                        self.selectedPresetID = nil
-                                    }
-                                }
-                            )
-                        } else if let smart = activeSmartResult {
-                            reminderChip(
-                                symbol: "sparkles",
-                                text: TodoSorter.formatReminderDate(smart.reminderDate, now: store.now),
-                                clearAccessibilityLabel: "忽略智能时间识别",
-                                onTap: {
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                                        draftTitle = smart.cleanedTitle
-                                        draftReminderDate = smart.reminderDate
-                                        cachedSmartResult = nil
-                                        selectedPresetID = nil
-                                    }
-                                },
-                                onClear: {
-                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) {
-                                        dismissedSmartPhrase = smart.matchedPhrase
-                                    }
-                                }
-                            )
-                        }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -176,6 +142,40 @@ struct IOSQuickAddBar: View {
 
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                if let draftReminderDate {
+                    reminderChip(
+                        symbol: "bell.fill",
+                        text: TodoSorter.formatReminderDate(draftReminderDate, now: store.now, language: settings.language),
+                        clearAccessibilityLabel: settings.language.text("清除提醒时间"),
+                        onTap: { isShowingDatePicker = true },
+                        onClear: {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                self.draftReminderDate = nil
+                                self.selectedPresetID = nil
+                            }
+                        }
+                    )
+                } else if let smart = activeSmartResult {
+                    reminderChip(
+                        symbol: "sparkles",
+                        text: TodoSorter.formatReminderDate(smart.reminderDate, now: store.now, language: settings.language),
+                        clearAccessibilityLabel: settings.language.text("忽略智能时间识别"),
+                        onTap: {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                                draftTitle = smart.cleanedTitle
+                                draftReminderDate = smart.reminderDate
+                                cachedSmartResult = nil
+                                selectedPresetID = nil
+                            }
+                        },
+                        onClear: {
+                            withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) {
+                                dismissedSmartPhrase = smart.matchedPhrase
+                            }
+                        }
+                    )
+                }
+
                 ForEach(presets) { preset in
                     let isSelected = selectedPresetID == preset.id
                     Button {
@@ -196,7 +196,7 @@ struct IOSQuickAddBar: View {
                             Image(systemName: isSelected ? "bell.fill" : "clock")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(isSelected ? settings.accentColor : Color.secondary)
-                            Text(preset.label)
+                            Text(LocalizedStringKey(preset.label))
                                 .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
                                 .foregroundStyle(isSelected ? settings.accentColor : Color.primary)
                         }
@@ -268,7 +268,7 @@ struct IOSQuickAddBar: View {
                             Circle()
                                 .fill(selectedGroup?.color.color ?? .secondary.opacity(0.6))
                                 .frame(width: 7, height: 7)
-                            Text(selectedGroup?.name ?? "未分组")
+                            Text(selectedGroup?.name ?? settings.language.text("未分组"))
                                 .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
                                 .foregroundStyle(selectedGroup?.color.color ?? .primary)
                                 .lineLimit(1)
@@ -326,6 +326,7 @@ struct IOSQuickAddBar: View {
                     Text(text)
                         .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
             .buttonStyle(.plain)
@@ -339,13 +340,12 @@ struct IOSQuickAddBar: View {
             .accessibilityLabel(clearAccessibilityLabel)
         }
         .foregroundStyle(settings.accentColor)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(settings.accentColor.opacity(0.16))
-        )
-        .transition(.scale(scale: 0.9).combined(with: .opacity))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
+        .glassEffect(.regular.tint(settings.accentColor.opacity(0.24)).interactive(), in: .capsule)
+        .glassEffectID("active-reminder-chip", in: quickAddNamespace)
+        .glassEffectTransition(.materialize)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func submit() {

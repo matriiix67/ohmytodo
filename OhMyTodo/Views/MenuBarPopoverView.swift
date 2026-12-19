@@ -1,7 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Lightweight Liquid Glass menu bar popover for smart capture and rapid triage.
+private struct MenuBarRowTypography: Equatable {
+    let titleFont: Font
+    let reminderFont: Font
+    let groupFont: Font
+}
+
 struct MenuBarPopoverView: View {
     @Bindable var store: TodoStore
     let settings: AppSettings
@@ -11,6 +16,7 @@ struct MenuBarPopoverView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
     @State private var quickTitle: String = ""
+    @State private var cachedSmartResult: SmartDateParseResult?
     @State private var dismissedSmartPhrase: String?
 
     private var canAdd: Bool {
@@ -18,16 +24,28 @@ struct MenuBarPopoverView: View {
     }
 
     private var smartParseResult: SmartDateParseResult? {
-        guard let result = SmartDateParser.parse(quickTitle, now: store.now) else { return nil }
-        if result.matchedPhrase == dismissedSmartPhrase {
+        guard let cachedSmartResult else { return nil }
+        if cachedSmartResult.matchedPhrase == dismissedSmartPhrase {
             return nil
         }
-        return result
+        return cachedSmartResult
+    }
+
+    private var rowTypography: MenuBarRowTypography {
+        MenuBarRowTypography(
+            titleFont: settings.font(size: 14, weight: .medium, minSize: 12.5, maxSize: 17),
+            reminderFont: settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14),
+            groupFont: settings.font(size: 11, weight: .medium, minSize: 10, maxSize: 13.5)
+        )
     }
 
     var body: some View {
+        let tiers = store.allActiveTimeTiers
+        let typography = rowTypography
+
         ZStack {
             AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
+                .equatable()
 
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
@@ -41,6 +59,7 @@ struct MenuBarPopoverView: View {
                                 }
                                 .onKeyPress(.escape) {
                                     quickTitle = ""
+                                    cachedSmartResult = nil
                                     dismissedSmartPhrase = nil
                                     return .handled
                                 }
@@ -64,7 +83,7 @@ struct MenuBarPopoverView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 10.5, weight: .semibold))
-                            Text("识别提醒：\(TodoSorter.formatReminderDate(smart.reminderDate, now: store.now))")
+                            Text(settings.language.text("识别提醒：%@", TodoSorter.formatReminderDate(smart.reminderDate, now: store.now, language: settings.language)))
                                 .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
                                 .lineLimit(1)
                             Spacer(minLength: 4)
@@ -93,8 +112,7 @@ struct MenuBarPopoverView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 6)
 
-                let active = store.activeItems
-                if active.isEmpty {
+                if tiers.isEmpty {
                     VStack(spacing: 8) {
                         Spacer()
                         Image(systemName: "checkmark.seal.fill")
@@ -107,17 +125,19 @@ struct MenuBarPopoverView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
+                    let showTierHeaders = tiers.count > 1
                     ScrollView {
-                        LazyVStack(spacing: 6) {
-                            ForEach(active) { item in
-                                MenuBarTodoRow(
-                                    item: item,
-                                    store: store,
-                                    settings: settings,
-                                    onSelectToMainWindow: {
-                                        openInMainWindow(selecting: item.id)
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(tiers) { tier in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if showTierHeaders {
+                                        tierHeader(for: tier)
                                     }
-                                )
+
+                                    ForEach(tier.items) { item in
+                                        menuBarRow(for: item, typography: typography)
+                                    }
+                                }
                             }
                         }
                         .padding(.horizontal, 12)
@@ -142,7 +162,7 @@ struct MenuBarPopoverView: View {
 
                                 Button("撤销") {
                                     withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                                        store.undoLastDeletion()
+                                        store.undoLastAction()
                                     }
                                 }
                                 .buttonStyle(.glassProminent)
@@ -174,7 +194,7 @@ struct MenuBarPopoverView: View {
 
                             Spacer()
 
-                            Text("角标 \(store.badgeCount)")
+                            Text(settings.language.text("角标 %lld", store.badgeCount))
                                 .font(settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -220,23 +240,91 @@ struct MenuBarPopoverView: View {
         .onChange(of: quickTitle) { _, newValue in
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                cachedSmartResult = nil
                 dismissedSmartPhrase = nil
-            } else if let dismissedSmartPhrase,
-                      SmartDateParser.parse(newValue, now: store.now)?.matchedPhrase != dismissedSmartPhrase {
-                self.dismissedSmartPhrase = nil
+            } else {
+                let parsed = SmartDateParser.parse(newValue, now: store.now)
+                cachedSmartResult = parsed
+                if let dismissedSmartPhrase, parsed?.matchedPhrase != dismissedSmartPhrase {
+                    self.dismissedSmartPhrase = nil
+                }
             }
         }
+        .onChange(of: store.now) { _, newNow in
+            let trimmed = quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            cachedSmartResult = SmartDateParser.parse(quickTitle, now: newNow)
+        }
+    }
+
+    private func tierHeader(for tier: TodoTimeTierSection) -> some View {
+        let dotColor: Color = switch tier.id {
+        case "overdue": .red
+        case "today": .orange
+        case "upcoming": settings.accentColor
+        default: .secondary
+        }
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(dotColor.opacity(tier.id == "undated" ? 0.65 : 0.90))
+                .frame(width: 5.5, height: 5.5)
+
+            Text("\(tier.title) · \(tier.items.count)")
+                .font(settings.font(size: 11.5, weight: .semibold, minSize: 10.5, maxSize: 13.5))
+                .foregroundStyle(tier.id == "overdue" ? .red : .secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+    }
+
+    private func menuBarRow(for item: TodoItem, typography: MenuBarRowTypography) -> some View {
+        let currentNow = store.now
+        let visualState = TodoSorter.visualState(for: item, now: currentNow, todayEnd: store.cachedTodayEnd)
+        let reminderText = item.reminderDate.map {
+            TodoSorter.formatRelativeReminder($0, now: currentNow, language: settings.language)
+        }
+        let group = store.group(for: item.groupID)
+
+        return MenuBarTodoRow(
+            language: settings.language,
+            item: item,
+            group: group,
+            visualState: visualState,
+            reminderText: reminderText,
+            accentColor: settings.accentColor,
+            typography: typography,
+            onToggle: {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                    store.toggleCompletion(id: item.id)
+                }
+            },
+            onSnooze: {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    store.snooze(id: item.id, minutes: 10)
+                }
+            },
+            onDelete: {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    store.deleteTodo(id: item.id)
+                }
+            },
+            onSelectToMainWindow: {
+                openInMainWindow(selecting: item.id)
+            }
+        )
+        .equatable()
     }
 
     private var compactSummaryStrip: some View {
         HStack(spacing: 8) {
-            Text("今日待办 · \(store.todayCount)")
+            Text(settings.language.text("今日待办 · %lld", store.todayCount))
                 .font(settings.font(size: 12, weight: .semibold, minSize: 11, maxSize: 14.5))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
 
             if store.overdueCount > 0 {
-                Text("\(store.overdueCount) 项逾期")
+                Text(settings.language.text("%lld 项逾期", store.overdueCount))
                     .font(settings.font(size: 11, weight: .semibold, minSize: 10, maxSize: 13.5))
                     .foregroundStyle(.red)
                     .padding(.horizontal, 7)
@@ -246,7 +334,7 @@ struct MenuBarPopoverView: View {
 
             Spacer()
 
-            Text("共 \(store.activeCount) 项未完成")
+            Text(settings.language.text("共 %lld 项未完成", store.activeCount))
                 .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
                 .foregroundStyle(.tertiary)
                 .monospacedDigit()
@@ -280,93 +368,108 @@ struct MenuBarPopoverView: View {
         }
 
         withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
-            if store.addTodo(title: title, reminderDate: reminderDate) != nil {
+            if store.addTodo(title: title, reminderDate: reminderDate, groupID: store.defaultNewTodoGroupID) != nil {
                 HapticFeedback.perform(.alignment)
                 quickTitle = ""
+                cachedSmartResult = nil
                 dismissedSmartPhrase = nil
             }
         }
     }
 }
 
-private struct MenuBarTodoRow: View {
+private struct MenuBarTodoRow: View, Equatable {
+    let language: AppLanguage
     let item: TodoItem
-    @Bindable var store: TodoStore
-    let settings: AppSettings
+    let group: TodoGroup?
+    let visualState: ReminderVisualState
+    let reminderText: String?
+    let accentColor: Color
+    let typography: MenuBarRowTypography
+    let onToggle: () -> Void
+    let onSnooze: () -> Void
+    let onDelete: () -> Void
     let onSelectToMainWindow: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering: Bool = false
     @State private var isHoveringDelete: Bool = false
 
-    private var visualState: ReminderVisualState {
-        TodoSorter.visualState(for: item, now: store.now)
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.language == rhs.language
+            && lhs.item == rhs.item
+            && lhs.group == rhs.group
+            && lhs.visualState == rhs.visualState
+            && lhs.reminderText == rhs.reminderText
+            && lhs.accentColor == rhs.accentColor
+            && lhs.typography == rhs.typography
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 4) {
             Button {
                 HapticFeedback.perform(.generic)
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
-                    store.toggleCompletion(id: item.id)
-                }
+                onToggle()
             } label: {
                 Image(systemName: "circle")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(
                         visualState == .overdue ? .red : (visualState == .dueToday ? .orange : .secondary)
                     )
-                    .frame(width: 22, height: 22)
+                    .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(language.text("标记为已完成 (⌘↩)"))
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(settings.font(size: 14, weight: .medium, minSize: 12.5, maxSize: 17))
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.88))
-                    .lineLimit(1)
+            Button(action: onSelectToMainWindow) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title)
+                        .font(typography.titleFont)
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.95) : Color.black.opacity(0.88))
+                        .lineLimit(1)
 
-                let group = store.group(for: item.groupID)
-                if item.reminderDate != nil || group != nil {
-                    HStack(spacing: 6) {
-                        if let date = item.reminderDate {
-                            Text(TodoSorter.formatRelativeReminder(date, now: store.now))
-                                .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
-                                .foregroundStyle(
-                                    visualState == .overdue
-                                        ? .red
-                                        : (visualState == .dueToday ? .orange : settings.accentColor)
-                                )
-                        }
+                    if reminderText != nil || group != nil {
+                        HStack(spacing: 6) {
+                            if let reminderText {
+                                Text(reminderText)
+                                    .font(typography.reminderFont)
+                                    .foregroundStyle(
+                                        visualState == .overdue
+                                            ? .red
+                                            : (visualState == .dueToday ? .orange : accentColor)
+                                    )
+                            }
 
-                        if let group {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(group.color.color)
-                                    .frame(width: 6, height: 6)
-                                Text(group.name)
-                                    .font(settings.font(size: 11, weight: .medium, minSize: 10, maxSize: 13.5))
-                                    .foregroundStyle(group.color.color)
-                                    .lineLimit(1)
+                            if let group {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(group.color.color)
+                                        .frame(width: 6, height: 6)
+                                    Text(group.name)
+                                        .font(typography.groupFont)
+                                        .foregroundStyle(group.color.color)
+                                        .lineLimit(1)
+                                }
                             }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+                .padding(.trailing, isHovering ? 64 : 10)
+                .contentShape(Rectangle())
             }
-
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 10)
-        .padding(.vertical, 8)
+        .padding(.leading, 5)
         .glassCardSurface(
             isHovering: isHovering,
             isSelected: false,
             isOverdue: visualState == .overdue,
             isDueToday: visualState == .dueToday,
             isCompleted: false,
-            accentColor: settings.accentColor
+            accentColor: accentColor
         )
         .overlay(alignment: .trailing) {
             if isHovering {
@@ -374,9 +477,7 @@ private struct MenuBarTodoRow: View {
                     if visualState == .overdue {
                         Button {
                             HapticFeedback.perform(.alignment)
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                store.snooze(id: item.id, minutes: 10)
-                            }
+                            onSnooze()
                         } label: {
                             Text("+10m")
                                 .font(.system(size: 11, weight: .semibold))
@@ -390,9 +491,7 @@ private struct MenuBarTodoRow: View {
 
                     Button {
                         HapticFeedback.perform(.generic)
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            store.deleteTodo(id: item.id)
-                        }
+                        onDelete()
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 11.5, weight: .medium))
@@ -427,9 +526,6 @@ private struct MenuBarTodoRow: View {
             if !hovering {
                 isHoveringDelete = false
             }
-        }
-        .onTapGesture {
-            onSelectToMainWindow()
         }
         .animation(.easeOut(duration: 0.14), value: isHovering)
     }

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Reusable Liquid Glass popover for picking a quick preset or custom date/time reminder.
 struct DatePickerPopover: View {
     let currentDate: Date?
     let settings: AppSettings
@@ -62,7 +61,7 @@ struct DatePickerPopover: View {
                                 Image(systemName: "clock")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(settings.accentColor)
-                                Text(preset.label)
+                                Text(LocalizedStringKey(preset.label))
                                     .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
@@ -146,6 +145,7 @@ struct DatePickerPopover: View {
         }
         .padding(16)
         .frame(width: 328)
+        .environment(\.locale, settings.language.locale)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .tint(settings.accentColor)
         .onChange(of: timeText) { _, newValue in

@@ -2,7 +2,12 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Primary single-column macOS 26 Liquid Glass window view for OhMyTodo.
+private struct ListAnimationSignature: Equatable {
+    let activeIDs: [UUID]
+    let visibleCompletedIDs: [UUID]
+    let hasCompletedSection: Bool
+}
+
 struct MainWindowView: View {
     @Bindable var store: TodoStore
     @Bindable var settings: AppSettings
@@ -15,11 +20,13 @@ struct MainWindowView: View {
     @State private var isConfirmingClearCompleted: Bool = false
     @State private var isHoveringClearFooterButton: Bool = false
     @State private var isShowingGroupManager: Bool = false
+    @State private var deletingGroup: TodoGroup?
     @State private var collapsedGroupSectionIDs: Set<String> = []
     @State private var draggingGroupID: UUID?
     @State private var dropTargetedGroupFilter: TodoGroupFilter?
     @State private var dropTargetedSectionID: String?
     @FocusState private var isSearchFieldFocused: Bool
+    @FocusState private var isListFocused: Bool
 
     private var trimmedSearchQuery: String {
         store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -28,6 +35,7 @@ struct MainWindowView: View {
     var body: some View {
         ZStack {
             AmbientGlassBackdrop(accentTheme: settings.accentTheme, style: settings.glassStyle)
+                .equatable()
 
             VStack(spacing: 0) {
                 headerBar
@@ -48,9 +56,16 @@ struct MainWindowView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                QuickAddBar(store: store, settings: settings) {
-                    isShowingGroupManager = true
-                }
+                QuickAddBar(
+                    store: store,
+                    settings: settings,
+                    onManageGroups: {
+                        isShowingGroupManager = true
+                    },
+                    onMoveFocusToList: { delta in
+                        moveFocusFromQuickAddToList(delta: delta)
+                    }
+                )
                 .padding(.horizontal, 20)
                 .padding(.bottom, store.items.isEmpty ? 14 : 10)
 
@@ -99,14 +114,44 @@ struct MainWindowView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将清理 \(store.completedCount) 项已完成的待办记录，清理后 4 秒内仍可点击底部撤销。")
+            Text(settings.language.text("将清理 %lld 项已完成的待办记录，清理后 4 秒内仍可点击底部撤销。", store.completedCount))
+        }
+        .alert(
+            settings.language.text("删除分组「%@」？", deletingGroup?.name ?? ""),
+            isPresented: Binding(
+                get: { deletingGroup != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        deletingGroup = nil
+                    }
+                }
+            )
+        ) {
+            Button("确认删除", role: .destructive) {
+                if let target = deletingGroup {
+                    HapticFeedback.perform(.generic)
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        store.deleteGroup(id: target.id)
+                    }
+                }
+                deletingGroup = nil
+            }
+            Button("取消", role: .cancel) {
+                deletingGroup = nil
+            }
+        } message: {
+            Text("删除分组不会删除待办，该分组下的待办将保留在「未分组」中。")
         }
         .onChange(of: store.completedCount) { _, newCount in
             if newCount == 0 {
                 isCompletedExpanded = false
             }
         }
+        .onChange(of: store.focusQuickAddToken) { _, _ in
+            isListFocused = false
+        }
         .onChange(of: store.focusSearchToken) { _, _ in
+            isListFocused = false
             isSearchFieldFocused = true
         }
         .onChange(of: store.isSearchVisible) { _, visible in
@@ -122,8 +167,6 @@ struct MainWindowView: View {
         }
     }
 
-    // MARK: - Header
-
     private var headerBar: some View {
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
@@ -135,7 +178,7 @@ struct MainWindowView: View {
                         .lineLimit(1)
 
                     HStack(spacing: 6) {
-                        Text(TodoSorter.formatHeaderDate(store.now))
+                        Text(store.headerDateText)
                             .font(settings.font(size: 12, weight: .medium, minSize: 11, maxSize: 14.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -193,7 +236,7 @@ struct MainWindowView: View {
                             : .regular.interactive(),
                         in: .circle
                     )
-                    .help(settings.alwaysOnTop ? "取消窗口置顶 (⌘⇧P)" : "窗口置顶 (⌘⇧P)")
+                    .help(settings.alwaysOnTop ? settings.language.text("取消窗口置顶 (⌘⇧P)") : settings.language.text("窗口置顶 (⌘⇧P)"))
 
                     Button {
                         openSettings()
@@ -235,19 +278,19 @@ struct MainWindowView: View {
                 .foregroundStyle(settings.accentColor)
         }
         .frame(width: 26, height: 26)
-        .help(todayTotal > 0 ? "今日完成进度 \(store.completedTodayCount)/\(todayTotal)" : "轻量专注")
+        .help(todayTotal > 0 ? settings.language.text("今日完成进度 %lld/%lld", store.completedTodayCount, todayTotal) : settings.language.text("轻量专注"))
     }
 
     @ViewBuilder
     private var headerStatusChip: some View {
         let todayTotal = store.todayCount + store.completedTodayCount
         if store.overdueCount > 0 {
-            Text("· \(store.overdueCount) 项逾期")
+            Text(settings.language.text("· %lld 项逾期", store.overdueCount))
                 .font(settings.font(size: 11.5, weight: .semibold, minSize: 10.5, maxSize: 14))
                 .foregroundStyle(.red)
                 .lineLimit(1)
         } else if todayTotal > 0 {
-            Text("· 今日 \(store.completedTodayCount)/\(todayTotal)")
+            Text(settings.language.text("· 今日 %lld/%lld", store.completedTodayCount, todayTotal))
                 .font(settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14))
                 .foregroundStyle(settings.accentColor)
                 .monospacedDigit()
@@ -259,8 +302,6 @@ struct MainWindowView: View {
                 .lineLimit(1)
         }
     }
-
-    // MARK: - Search & Filter Strip
 
     private var searchBar: some View {
         GlassEffectContainer(spacing: 8) {
@@ -331,7 +372,7 @@ struct MainWindowView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(isSelected ? settings.accentColor : .secondary)
 
-                            Text(filter.label)
+                            Text(LocalizedStringKey(filter.label))
                                 .font(settings.font(size: 12.5, weight: isSelected ? .semibold : .medium, minSize: 11.5, maxSize: 15))
                                 .foregroundStyle(isSelected ? settings.accentColor : .primary)
 
@@ -347,7 +388,7 @@ struct MainWindowView: View {
                                     .frame(width: 5, height: 5)
                             }
                         }
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, store.language == .english ? 8 : 11)
                         .frame(height: 28)
                         .fixedSize(horizontal: true, vertical: false)
                     }
@@ -383,7 +424,7 @@ struct MainWindowView: View {
                             : .regular.interactive(),
                         in: .circle
                     )
-                    .help(isByGroup ? "当前按分组展示，点击切换按时间" : "当前按时间展示，点击切换按分组")
+                    .help(isByGroup ? settings.language.text("当前按分组展示，点击切换按时间") : settings.language.text("当前按时间展示，点击切换按分组"))
                 }
 
                 Button {
@@ -552,10 +593,10 @@ struct MainWindowView: View {
             }
             Divider()
             Button("删除分组", role: .destructive) {
-                store.deleteGroup(id: group.id)
+                deletingGroup = group
             }
         }
-        .help(store.groups.count > 1 ? "点击筛选「\(group.name)」，拖动调整顺序或拖入待办" : "点击筛选「\(group.name)」，可拖入待办")
+        .help(store.groups.count > 1 ? settings.language.text("点击筛选「%@」，拖动调整顺序或拖入待办", group.name) : settings.language.text("点击筛选「%@」，可拖入待办", group.name))
     }
 
     private func groupDragPreview(for group: TodoGroup, count: Int) -> some View {
@@ -636,10 +677,55 @@ struct MainWindowView: View {
         }
     }
 
-    // MARK: - Content & Floating Footer
+    private var collapsedGroupTodoIDs: Set<UUID> {
+        guard store.groupingMode == .byGroup,
+              store.activeGroupFilter == .all,
+              !collapsedGroupSectionIDs.isEmpty
+        else {
+            return []
+        }
+        var hidden: Set<UUID> = []
+        for section in store.displayedGroupSections where collapsedGroupSectionIDs.contains(section.id) {
+            for item in section.items {
+                hidden.insert(item.id)
+            }
+        }
+        return hidden
+    }
+
+    private func moveFocusFromQuickAddToList(delta: Int) {
+        let hiddenIDs = collapsedGroupTodoIDs
+        let visibleActive = store.displayedActiveItems.filter { !hiddenIDs.contains($0.id) }
+        let visibleCompleted = isCompletedExpanded ? store.displayedCompletedItems : []
+        guard !visibleActive.isEmpty || !visibleCompleted.isEmpty else { return }
+
+        let allVisibleIDs = Set(visibleActive.map(\.id) + visibleCompleted.map(\.id))
+        if let currentID = store.selectedTodoID, allVisibleIDs.contains(currentID) {
+            isListFocused = true
+        } else {
+            store.selectedTodoID = nil
+            store.selectAdjacentTodo(delta: delta, includeCompleted: isCompletedExpanded, excludingIDs: hiddenIDs)
+            isListFocused = true
+        }
+    }
+
+    private var rowTypography: MacTodoRowTypography {
+        let iconSize = min(max(22 * settings.fontScale, 18), 28)
+        return MacTodoRowTypography(
+            titleFont: settings.font(size: 16, weight: .medium),
+            pillFont: settings.font(size: 12.5, weight: .medium, minSize: 11, maxSize: 15),
+            completedFont: settings.font(size: 12, weight: .regular, minSize: 11, maxSize: 14.5),
+            metaFont: settings.font(size: 11.5, weight: .regular, minSize: 10.5, maxSize: 14),
+            groupBadgeFont: settings.font(size: 11.5, weight: .medium, minSize: 10.5, maxSize: 14.5),
+            checkboxIconSize: iconSize,
+            checkboxFrameSize: max(26, iconSize + 4)
+        )
+    }
 
     private var mainContentArea: some View {
-        ScrollViewReader { scrollProxy in
+        let typography = rowTypography
+
+        return ScrollViewReader { scrollProxy in
             ScrollView {
                 if store.items.isEmpty {
                     emptyStateView
@@ -647,9 +733,11 @@ struct MainWindowView: View {
                         .padding(.top, 52)
                         .padding(.bottom, 28)
                 } else {
-                    let filteredActive = store.filteredActiveItems()
-                    let filteredCompleted = store.filteredCompletedItems()
-                    let isUnfilteredAll = store.activeFilter == .all && trimmedSearchQuery.isEmpty
+                    let filteredActive = store.displayedActiveItems
+                    let filteredCompleted = store.displayedCompletedItems
+                    let isUnfilteredAll = store.activeFilter == .all
+                        && store.activeGroupFilter == .all
+                        && trimmedSearchQuery.isEmpty
 
                     if filteredActive.isEmpty && filteredCompleted.isEmpty {
                         filteredEmptyView
@@ -657,29 +745,33 @@ struct MainWindowView: View {
                             .padding(.top, 42)
                             .padding(.bottom, 28)
                     } else {
+                        let animationSignature = ListAnimationSignature(
+                            activeIDs: filteredActive.map(\.id),
+                            visibleCompletedIDs: isCompletedExpanded ? filteredCompleted.map(\.id) : [],
+                            hasCompletedSection: !filteredCompleted.isEmpty
+                        )
+
                         VStack(alignment: .leading, spacing: 14) {
-                            if store.groupingMode == .byGroup && store.activeGroupFilter == .all && !filteredActive.isEmpty {
-                                groupedSections(for: filteredActive)
-                            } else if isUnfilteredAll {
-                                if filteredActive.isEmpty && store.completedCount > 0 {
-                                    allDoneBanner
-                                } else {
-                                    tieredSections(for: filteredActive)
-                                }
+                            if let banner = store.completionBanner {
+                                allDoneBanner(banner)
+                            } else if store.groupingMode == .byGroup && store.activeGroupFilter == .all && !filteredActive.isEmpty {
+                                groupedSections(typography: typography)
+                            } else if isUnfilteredAll && !filteredActive.isEmpty {
+                                tieredSections(typography: typography)
                             } else if !filteredActive.isEmpty {
                                 LazyVStack(spacing: 10) {
                                     ForEach(filteredActive) { item in
-                                        rowView(for: item)
+                                        rowView(for: item, typography: typography)
                                     }
                                 }
-                            } else if filteredCompleted.isEmpty == false && !trimmedSearchQuery.isEmpty {
-                                // Only completed items matched search; show completed section below cleanly.
+                            } else if !filteredCompleted.isEmpty && !trimmedSearchQuery.isEmpty {
+                                EmptyView()
                             } else {
                                 filteredEmptyView
                             }
 
                             if !filteredCompleted.isEmpty {
-                                completedSection(filteredCompleted)
+                                completedSection(filteredCompleted, typography: typography)
                             }
                         }
                         .padding(.horizontal, 20)
@@ -687,7 +779,7 @@ struct MainWindowView: View {
                         .padding(.bottom, 24)
                         .animation(
                             .spring(response: 0.30, dampingFraction: 0.84),
-                            value: filteredActive.map(\.id) + filteredCompleted.map(\.id)
+                            value: animationSignature
                         )
                     }
                 }
@@ -698,15 +790,25 @@ struct MainWindowView: View {
                     scrollProxy.scrollTo(newID, anchor: .center)
                 }
             }
+            .focusable()
+            .focused($isListFocused)
+            .focusEffectDisabled()
             .onMoveCommand { direction in
+                let hiddenIDs = collapsedGroupTodoIDs
                 switch direction {
                 case .up:
-                    store.selectAdjacentTodo(delta: -1, includeCompleted: isCompletedExpanded)
+                    store.selectAdjacentTodo(delta: -1, includeCompleted: isCompletedExpanded, excludingIDs: hiddenIDs)
                 case .down:
-                    store.selectAdjacentTodo(delta: 1, includeCompleted: isCompletedExpanded)
+                    store.selectAdjacentTodo(delta: 1, includeCompleted: isCompletedExpanded, excludingIDs: hiddenIDs)
                 default:
                     break
                 }
+            }
+            .onKeyPress(.escape) {
+                isListFocused = false
+                store.selectedTodoID = nil
+                store.requestQuickAddFocus()
+                return .handled
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .safeAreaInset(edge: .bottom) {
@@ -719,8 +821,8 @@ struct MainWindowView: View {
     }
 
     @ViewBuilder
-    private func tieredSections(for sourceItems: [TodoItem]) -> some View {
-        let tiers = store.timeTierSections(from: sourceItems)
+    private func tieredSections(typography: MacTodoRowTypography) -> some View {
+        let tiers = store.displayedTimeTiers
         let showHeaders = tiers.count > 1
 
         VStack(alignment: .leading, spacing: 14) {
@@ -750,7 +852,7 @@ struct MainWindowView: View {
 
                     LazyVStack(spacing: 10) {
                         ForEach(tier.items) { item in
-                            rowView(for: item)
+                            rowView(for: item, typography: typography)
                         }
                     }
                 }
@@ -759,8 +861,8 @@ struct MainWindowView: View {
     }
 
     @ViewBuilder
-    private func groupedSections(for sourceItems: [TodoItem]) -> some View {
-        let sections = store.groupedActiveSections(from: sourceItems)
+    private func groupedSections(typography: MacTodoRowTypography) -> some View {
+        let sections = store.displayedGroupSections
 
         VStack(alignment: .leading, spacing: 14) {
             ForEach(sections) { section in
@@ -804,7 +906,7 @@ struct MainWindowView: View {
                     if !isCollapsed {
                         LazyVStack(spacing: 10) {
                             ForEach(section.items) { item in
-                                rowView(for: item)
+                                rowView(for: item, typography: typography)
                             }
                         }
                     }
@@ -835,13 +937,77 @@ struct MainWindowView: View {
         }
     }
 
-    private func rowView(for item: TodoItem) -> some View {
-        TodoRowView(
+    private func rowView(for item: TodoItem, typography: MacTodoRowTypography) -> some View {
+        let currentNow = store.now
+        let isSelected = store.selectedTodoID == item.id
+        let visualState = TodoSorter.visualState(for: item, now: currentNow, todayEnd: store.cachedTodayEnd)
+        let isUrgentSoon: Bool = {
+            guard !item.isCompleted, let reminderDate = item.reminderDate else { return false }
+            let diff = reminderDate.timeIntervalSince(currentNow)
+            return diff > 0 && diff <= 3600
+        }()
+        let activeGroup = (store.activeGroupFilter == .all && store.groupingMode != .byGroup)
+            ? store.group(for: item.groupID)
+            : nil
+        let reminderText: String? = (!item.isCompleted && item.reminderDate != nil)
+            ? TodoSorter.formatRelativeReminder(item.reminderDate!, now: currentNow, language: settings.language)
+            : nil
+        let completedText: String? = (item.isCompleted && item.completedAt != nil)
+            ? TodoSorter.formatCompletedAt(item.completedAt!, now: currentNow, language: settings.language)
+            : nil
+        let originalReminderText: String? = (item.isCompleted && item.reminderDate != nil)
+            ? settings.language.text("· 原提醒 %@", TodoSorter.formatReminderDate(item.reminderDate!, now: currentNow, language: settings.language))
+            : nil
+
+        return TodoRowView(
+            language: settings.language,
             item: item,
-            isSelected: store.selectedTodoID == item.id,
-            store: store,
-            settings: settings
+            group: activeGroup,
+            visualState: visualState,
+            isSelected: isSelected,
+            isUrgentSoon: isUrgentSoon,
+            reminderText: reminderText,
+            completedText: completedText,
+            originalReminderText: originalReminderText,
+            accentColor: settings.accentColor,
+            typography: typography,
+            availableGroups: store.groups,
+            editTriggerToken: isSelected ? store.editSelectedToken : 0,
+            datePickerTriggerToken: isSelected ? store.datePickerSelectedToken : 0,
+            settings: settings,
+            onSelect: {
+                store.selectedTodoID = item.id
+                isListFocused = true
+            },
+            onToggle: {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                    store.toggleCompletion(id: item.id)
+                }
+            },
+            onRename: { newTitle in
+                store.renameTodo(id: item.id, newTitle: newTitle)
+            },
+            onUpdateReminder: { newDate in
+                store.updateReminder(id: item.id, date: newDate)
+            },
+            onSnooze: {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                    store.snooze(id: item.id, minutes: 10)
+                }
+            },
+            onAssignGroup: { groupID in
+                store.assignGroup(todoID: item.id, groupID: groupID)
+            },
+            onManageGroups: {
+                isShowingGroupManager = true
+            },
+            onDelete: {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                    store.deleteTodo(id: item.id)
+                }
+            }
         )
+        .equatable()
         .id(item.id)
         .transition(.asymmetric(
             insertion: .opacity.combined(with: .scale(scale: 0.97)),
@@ -873,8 +1039,8 @@ struct MainWindowView: View {
 
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    shortcutHintPill(symbol: "return", text: "回车创建")
-                    shortcutHintPill(symbol: "option", text: "⌥Space 全局呼出")
+                    shortcutHintPill(symbol: "return", text: settings.language.text("回车创建"))
+                    shortcutHintPill(symbol: "option", text: settings.language.text("空格键呼出"))
                 }
             }
             .padding(.top, 4)
@@ -900,12 +1066,12 @@ struct MainWindowView: View {
                 .font(.system(size: 26, weight: .medium))
                 .foregroundStyle(.secondary)
 
-            Text(!trimmedSearchQuery.isEmpty ? "未找到匹配「\(trimmedSearchQuery)」的待办" : "当前筛选下没有待办")
+            Text(!trimmedSearchQuery.isEmpty ? settings.language.text("未找到匹配「%@」的待办", trimmedSearchQuery) : settings.language.text("当前筛选下没有待办"))
                 .font(settings.font(size: 14.5, weight: .medium, minSize: 13, maxSize: 18))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            Button(!trimmedSearchQuery.isEmpty ? "清除搜索" : "查看全部") {
+            Button(!trimmedSearchQuery.isEmpty ? settings.language.text("清除搜索") : settings.language.text("查看全部")) {
                 withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
                     if !trimmedSearchQuery.isEmpty {
                         store.searchQuery = ""
@@ -937,16 +1103,16 @@ struct MainWindowView: View {
         .glassEffect(.regular, in: .capsule)
     }
 
-    private var allDoneBanner: some View {
+    private func allDoneBanner(_ banner: TodoCompletionBanner) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(settings.accentColor)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("全部搞定")
+                Text(banner.title)
                     .font(settings.font(size: 15, weight: .semibold, minSize: 13.5, maxSize: 18))
-                Text("已完成 \(store.completedCount) 项待办，享受片刻轻松")
+                Text(banner.subtitle)
                     .font(settings.font(size: 12.5, weight: .regular, minSize: 11.5, maxSize: 15))
                     .foregroundStyle(.secondary)
             }
@@ -964,7 +1130,7 @@ struct MainWindowView: View {
         )
     }
 
-    private func completedSection(_ completed: [TodoItem]) -> some View {
+    private func completedSection(_ completed: [TodoItem], typography: MacTodoRowTypography) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Button {
@@ -975,7 +1141,7 @@ struct MainWindowView: View {
                     HStack(spacing: 6) {
                         Image(systemName: isCompletedExpanded ? "chevron.down" : "chevron.right")
                             .font(.system(size: 11, weight: .bold))
-                        Text("已完成 · \(completed.count)")
+                        Text(settings.language.text("已完成 · %lld", completed.count))
                             .font(settings.font(size: 13, weight: .semibold, minSize: 12, maxSize: 16))
                     }
                     .foregroundStyle(.secondary)
@@ -997,14 +1163,7 @@ struct MainWindowView: View {
             if isCompletedExpanded {
                 LazyVStack(spacing: 8) {
                     ForEach(completed) { item in
-                        TodoRowView(
-                            item: item,
-                            isSelected: store.selectedTodoID == item.id,
-                            store: store,
-                            settings: settings
-                        )
-                        .id(item.id)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        rowView(for: item, typography: typography)
                     }
                 }
             }
@@ -1013,58 +1172,11 @@ struct MainWindowView: View {
 
     private var floatingBottomOverlay: some View {
         VStack(spacing: 10) {
-            if let undoMessage = store.undoBannerMessage {
-                GlassEffectContainer(spacing: 10) {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "arrow.uturn.backward.circle.fill")
-                                .font(.system(size: 16))
-                                .foregroundStyle(settings.accentColor)
-
-                            Text(undoMessage)
-                                .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
-                                .lineLimit(1)
-
-                            Spacer(minLength: 8)
-
-                            Button("撤销") {
-                                HapticFeedback.perform(.alignment)
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                                    store.undoLastDeletion()
-                                }
-                            }
-                            .buttonStyle(.glassProminent)
-                            .controlSize(.small)
-
-                            Button {
-                                withAnimation(.easeOut(duration: 0.18)) {
-                                    store.dismissUndoBanner()
-                                }
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.leading, 14)
-                        .padding(.trailing, 10)
-                        .padding(.vertical, 8)
-
-                        UndoCountdownBar(accentColor: settings.accentColor)
-                            .id(store.undoBannerToken)
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 3)
-                    }
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            MacUndoToastView(store: store, settings: settings)
 
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) {
-                    Text("\(store.activeCount) 项待办 · \(store.datedActiveCount) 项已设提醒")
+                    Text(settings.language.text("%lld 项待办 · %lld 项已设提醒", store.activeCount, store.datedActiveCount))
                         .font(settings.font(size: 13, weight: .medium, minSize: 11.5, maxSize: 15.5))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -1087,7 +1199,7 @@ struct MainWindowView: View {
                         Button {
                             isConfirmingClearCompleted = true
                         } label: {
-                            Text("清理已完成 (\(store.completedCount))")
+                            Text(settings.language.text("清理已完成 (%lld)", store.completedCount))
                                 .font(settings.font(size: 12.5, weight: .medium, minSize: 11.5, maxSize: 15))
                                 .foregroundStyle(isHoveringClearFooterButton ? .primary : .secondary)
                                 .padding(.horizontal, 10)
@@ -1135,12 +1247,69 @@ struct MainWindowView: View {
 
     private var footerSyncTooltip: String {
         switch store.syncState {
-        case .disabled: return "iCloud 同步未激活（点击重试）"
-        case .syncing: return "正在同步到 iCloud..."
+        case .disabled: return settings.language.text("iCloud 同步未激活（点击重试）")
+        case .syncing: return settings.language.text("正在同步到 iCloud...")
         case .synced(let date):
-            return "iCloud 已同步（\(TodoSorter.formatSyncTime(date))），点击立即同步"
-        case .unavailable(let message), .error(let message):
-            return "\(message)（点击重试）"
+            return settings.language.text("iCloud 已同步（%@），点击立即同步", TodoSorter.formatSyncTime(date))
+        case .unavailable, .error:
+            let message = store.syncState.failureMessage(in: settings.language)
+            return settings.language.text("%@（点击重试）", message)
+        }
+    }
+}
+
+struct MacUndoToastView: View {
+    let store: TodoStore
+    let settings: AppSettings
+
+    var body: some View {
+        if let undoMessage = store.undoBannerMessage {
+            GlassEffectContainer(spacing: 10) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.uturn.backward.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(settings.accentColor)
+
+                        Text(undoMessage)
+                            .font(settings.font(size: 13.5, weight: .medium, minSize: 12, maxSize: 16))
+                            .lineLimit(1)
+
+                        Spacer(minLength: 8)
+
+                        Button("撤销") {
+                            HapticFeedback.perform(.alignment)
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                store.undoLastAction()
+                            }
+                        }
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.small)
+
+                        Button {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                store.dismissUndoBanner()
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.leading, 14)
+                    .padding(.trailing, 10)
+                    .padding(.vertical, 8)
+
+                    UndoCountdownBar(accentColor: settings.accentColor)
+                        .id(store.undoBannerToken)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 3)
+                }
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }

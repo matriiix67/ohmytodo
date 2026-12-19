@@ -45,6 +45,19 @@ final class OhMyTodoIOSTests: XCTestCase {
         }
     }
 
+    func testEnglishOnIOSUsesLocalizedResourcesAndReminderTimes() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let settings = AppSettings(userDefaults: defaults, applySystemAppearance: false)
+        settings.language = .english
+        XCTAssertEqual(AppLanguage.saved(in: defaults).text("未分组"), "Ungrouped")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 12)))
+        let parsed = try XCTUnwrap(SmartDateParser.parse("Send the draft tomorrow at 3 PM", now: now, calendar: calendar))
+        XCTAssertEqual(parsed.cleanedTitle, "Send the draft")
+        XCTAssertEqual(TodoSorter.formatReminderDate(parsed.reminderDate, now: now, calendar: calendar, language: settings.language), "Tomorrow 3:00 PM")
+    }
+
     func testIOSTodoStoreAndSmartDateParserWorkEndToEnd() {
         let defaults = UserDefaults(suiteName: suiteName)!
         let badge = IOSTestBadgeService()
@@ -261,5 +274,44 @@ final class OhMyTodoIOSTests: XCTestCase {
 
         await macStore.setICloudSyncEnabled(false)
         await iosStore.setICloudSyncEnabled(false)
+    }
+
+    func testIOSFilteredCompletionBannerAndGroupUndo() {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.set(AppLanguage.english.rawValue, forKey: AppLanguage.defaultsKey)
+        let store = TodoStore(
+            persistence: JSONTodoPersistence(fileURL: rootDir.appendingPathComponent("banner.json")),
+            notificationService: IOSTestNotificationService(),
+            dockBadgeService: IOSTestBadgeService(),
+            cloudSyncService: ICloudDriveSyncService(cloudRootURL: rootDir.appendingPathComponent("BannerCloud")),
+            userDefaults: defaults,
+            autoStart: false
+        )
+
+        let work = store.addGroup(name: "Work", color: .blue)!
+        let home = store.addGroup(name: "Home", color: .green)!
+        let workTodo = store.addTodo(title: "Ship v1.2", groupID: work.id)!
+        _ = store.addTodo(title: "Buy milk", groupID: home.id)
+        store.markCompleted(id: workTodo.id)
+
+        XCTAssertNil(store.completionBanner)
+        store.activeGroupFilter = .group(work.id)
+        XCTAssertEqual(
+            store.completionBanner,
+            TodoCompletionBanner(title: "All done in “Work”", subtitle: "Completed in this group: 1.")
+        )
+
+        store.deleteGroup(id: work.id)
+        XCTAssertEqual(store.undoBannerMessage, "Deleted group “Work”")
+        store.undoLastAction()
+        XCTAssertEqual(store.group(for: work.id)?.name, "Work")
+        XCTAssertEqual(store.items.first { $0.id == workTodo.id }?.groupID, work.id)
+
+        let activeTodo = store.addTodo(title: "Accidental swipe", groupID: home.id)!
+        store.toggleCompletion(id: activeTodo.id)
+        XCTAssertEqual(store.undoBannerMessage, "Completed “Accidental swipe”")
+        store.undoLastAction()
+        XCTAssertEqual(store.items.first { $0.id == activeTodo.id }?.isCompleted, false)
+        XCTAssertNil(store.undoBannerMessage)
     }
 }
